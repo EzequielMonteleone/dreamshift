@@ -321,8 +321,9 @@ struct NewTaskView: View {
             .onDisappear {
                 DictationJobs.shared.hide(DictationJobs.newTask)
                 VoiceRecorder.shared.hide(DictationJobs.newTask)
-                // With the box's uploaded files (as Undo of a new chat gave them back): they wait with the words.
-                if let w = took?.back(words: prompt, files: files, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+                // With the box's uploaded files (as Undo of a new chat gave them back), folder and place: they wait with the words.
+                if let w = took?.back(words: prompt, files: files, folder: incognito ? nil : cwd, place: incognito || place.isEmpty ? nil : place,
+                                      newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
                     store.waitingDrafts.insert(w, at: 0)
                 }
                 took = nil
@@ -338,6 +339,8 @@ struct NewTaskView: View {
                         kept = (w.id, w.text)
                         draftProject = w.projectId
                         if pickedProjectId == nil { pickedProjectId = w.projectId }
+                        if let f = w.folder { cwd = f }
+                        if let pl = w.place { place = pl }
                         error = w.error
                         took = w
                     }
@@ -376,7 +379,8 @@ struct NewTaskView: View {
                     folders = try await api.folders()
                 } catch { self.error = error.localizedDescription }
                 await store.loadPlaces()
-                if place.isEmpty { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
+                // A draft's place while it still exists (web NewSession); else the default place.
+                if place.isEmpty || !store.places.contains(where: { $0.id == place }) { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
             }
         }
     }
@@ -552,7 +556,8 @@ struct NewTaskView: View {
                 }
                 store.drop(id)
                 let why = tr("The chat did not start: {message}", ["message": error.localizedDescription])
-                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why))
+                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why,
+                                                        folder: incognito ? nil : cwd, place: incognito || place.isEmpty ? nil : place))
                 store.failure = why
             }
         }

@@ -15,13 +15,13 @@ final class NewTaskDraftsTests: XCTestCase {
     }
 
     /// New task closed without Start puts the draft it took back (#3123): the same text keeps its id, changed text
-    /// gets a new one, a cleared box drops it.
+    /// gets a new one, a cleared box drops it. The folder and place picked now go with it (web/newdraft.ts).
     func testCancelledNewTaskPutsTheDraftBack() {
-        let w = WaitingDraft(text: "Check the totals", id: "a1", projectId: "reports", error: "Offline")
-        XCTAssertEqual(w.back(text: "Check the totals\n", newId: "n1"), w)
-        XCTAssertEqual(w.back(text: "Check the totals twice", newId: "n1"),
-                       WaitingDraft(text: "Check the totals twice", id: "n1", projectId: "reports", error: "Offline"))
-        XCTAssertNil(w.back(text: "  ", newId: "n1"))
+        let w = WaitingDraft(text: "Check the totals", id: "a1", projectId: "reports", error: "Offline", folder: "~/books", place: "build-box")
+        XCTAssertEqual(w.back(text: "Check the totals\n", folder: "~/books", place: "build-box", newId: "n1"), w)
+        XCTAssertEqual(w.back(text: "Check the totals twice", folder: "auto", place: "mac", newId: "n1"),
+                       WaitingDraft(text: "Check the totals twice", id: "n1", projectId: "reports", error: "Offline", folder: "auto", place: "mac"))
+        XCTAssertNil(w.back(text: "  ", folder: nil, place: nil, newId: "n1"))
     }
 
     /// Undo of a new chat gives its words and files back (Store.undoNewChat keeps the message as it was sent): New
@@ -32,7 +32,7 @@ final class NewTaskDraftsTests: XCTestCase {
         let files = AttachmentDraft()
         XCTAssertEqual(w.open(into: files, api: nil), "Plan the trip")
         XCTAssertEqual(files.ready.compactMap(\.path), ["/u/map.png", "/u/notes.txt"])
-        let again = try XCTUnwrap(w.back(words: "Plan the trip", files: files, newId: "n1"))
+        let again = try XCTUnwrap(w.back(words: "Plan the trip", files: files, folder: nil, place: nil, newId: "n1"))
         let next = AttachmentDraft()
         XCTAssertEqual(again.open(into: next, api: nil), "Plan the trip")
         XCTAssertEqual(next.ready.compactMap(\.path), ["/u/map.png", "/u/notes.txt"])

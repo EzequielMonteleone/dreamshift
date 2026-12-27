@@ -10,6 +10,9 @@ struct WaitingDraft: Equatable {
     var id: String
     var projectId: String?
     var error: String?
+    /// The folder and the place (computer) picked for it, as the web's draft keeps them; nil: the defaults.
+    var folder: String? = nil
+    var place: String? = nil
 
     /// What an empty New task opens with: the first draft of that project (any draft without one), taken off the list.
     static func take(_ list: inout [WaitingDraft], project: String?) -> WaitingDraft? {
@@ -18,12 +21,12 @@ struct WaitingDraft: Equatable {
     }
 
     /// New task closed without Start (Cancel, a swipe down) after it took this draft: what waits again, first in the
-    /// list, with the text the box holds now (#3123). A cleared box drops it. Changed text gets `newId`: the old id is
-    /// the old text's, and the same id with another text would be a different request (#984).
-    func back(text: String, newId: String) -> WaitingDraft? {
+    /// list, with the text, folder and place New task holds now (#3123). A cleared box drops it. Changed text gets
+    /// `newId`: the old id is the old text's, and the same id with another text would be a different request (#984).
+    func back(text: String, folder: String?, place: String?, newId: String) -> WaitingDraft? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return nil }
-        return WaitingDraft(text: t, id: t == self.text ? id : newId, projectId: projectId, error: error)
+        return WaitingDraft(text: t, id: t == self.text ? id : newId, projectId: projectId, error: error, folder: folder, place: place)
     }
 
     /// New task takes this draft: its files (the list at the end of `text`) go back into `files`, the words into the box.
@@ -31,7 +34,7 @@ struct WaitingDraft: Equatable {
 
     /// New task closed without Start after it took this draft: what waits again, with the words in the box and the
     /// files uploaded in it (a draft that Undo of a new chat gave back keeps its files).
-    @MainActor func back(words: String, files: AttachmentDraft, newId: String) -> WaitingDraft? {
-        back(text: files.compose(words), newId: newId)
+    @MainActor func back(words: String, files: AttachmentDraft, folder: String?, place: String?, newId: String) -> WaitingDraft? {
+        back(text: files.compose(words), folder: folder, place: place, newId: newId)
     }
 }
