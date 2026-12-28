@@ -36,7 +36,7 @@ object NewChatUndo {
         return if (t.length <= max) "“$t”" else "“${clip(t, max - 1)}…”"
     }
 
-    /** The first `max` chars, never half an emoji: the web's clip (web/imagerefs.ts), the `clip` cases of
+    /** The first `max` chars, never half an emoji: the web's clip (shared/text/clip.ts), the `clip` cases of
      *  web/undo.cases.json. */
     fun clip(s: String, max: Int): String {
         if (s.length <= max) return s

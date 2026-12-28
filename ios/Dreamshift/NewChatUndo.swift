@@ -41,7 +41,7 @@ enum NewChatUndo {
         return t.utf16.count > max ? "“\(clip(t, max - 1))…”" : "“\(t)”"
     }
 
-    /// The first `max` UTF-16 units, never half an emoji: the web's clip (web/imagerefs.ts) and Android's
+    /// The first `max` UTF-16 units, never half an emoji: the web's clip (shared/text/clip.ts) and Android's
     /// NewChatUndo.clip, the `clip` cases of web/undo.cases.json.
     static func clip(_ s: String, _ max: Int) -> String {
         let u = Array(s.utf16)
