@@ -17,26 +17,33 @@ const format = (what, prefix, body, any, whole) => ({
 export const KEY_FORMATS = [
   format('an API key', String.raw`\bsk-ant-`, String.raw`[\w-]`, 1, 30), // Anthropic
   format('an API key', String.raw`\bsk-or-`, String.raw`[\w-]`, 1, 30), // OpenRouter
-  // OpenAI and the many that copy its sk- (DeepSeek, Moonshot, a LiteLLM proxy): 32 characters and more.
-  format('an API key', String.raw`\bsk-`, String.raw`[\w-]`, 20, 32),
+  // OpenAI and the many that copy its sk- (DeepSeek, Moonshot, a LiteLLM proxy's 22 characters).
+  format('an API key', String.raw`\bsk-`, String.raw`[\w-]`, 20, 20),
+  format('an API key', String.raw`\bgsk_`, '[A-Za-z0-9]', 20, 20), // Groq
+  format('an API key', String.raw`\bxai-`, '[A-Za-z0-9]', 20, 20), // xAI (Grok)
+  format('an API key', String.raw`\bhf_`, '[A-Za-z0-9]', 20, 30), // Hugging Face
   format('a Stripe key', String.raw`\b[sr]k_(?:live|test)_`, '[A-Za-z0-9]', 20, 20),
   format('a GitHub token', String.raw`\bgh[pousr]_`, '[A-Za-z0-9]', 20, 36),
   format('a GitHub token', String.raw`\bgithub_pat_`, String.raw`\w`, 20, 50),
   format('a GitLab token', String.raw`\bglpat-`, String.raw`[\w-]`, 20, 20),
-  format('a Slack token', String.raw`\bxox[abposr]-`, String.raw`[\w-]`, 1, 10),
+  format('a Linear key', String.raw`\blin_api_`, '[A-Za-z0-9]', 20, 30),
+  format('a HubSpot token', String.raw`\bpat-(?:na|eu)\d-`, String.raw`[\w-]`, 20, 30),
+  format('a Slack token', String.raw`\bxox[abeposr]-`, String.raw`[\w-]`, 1, 10),
   format('a Slack token', String.raw`\bxapp-\d-`, String.raw`[\w-]`, 1, 10), // app-level, as Messenger apps ask for it
-  { what: 'an AWS key', any: String.raw`\bAKIA[0-9A-Z]{16}\b`, whole: String.raw`\bAKIA[0-9A-Z]{16}\b` },
+  { what: 'an AWS key', any: String.raw`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`, whole: String.raw`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b` },
   format('a Google API key', String.raw`\bAIza`, String.raw`[\w-]`, 30, 35),
   // Google's OAuth access and refresh tokens run past a hundred characters.
   format('a Google token', String.raw`\bya29\.`, String.raw`[\w.-]`, 10, 60),
   // A Google refresh token ("1//0g…") starts with a digit, so not at a word's edge: after neither a letter nor a slash.
   format('a Google token', String.raw`(?<![\w/])1\/\/`, String.raw`[\w.-]`, 10, 60),
+  // A JWT starts after neither a letter nor a hyphen: from every "eyJ" inside a run of "eyJ-eyJ-…" the run would be
+  // scanned again (quadratic on tool output).
   {
     what: 'a token (JWT)',
-    any: String.raw`\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*`,
-    whole: String.raw`\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}`,
+    any: String.raw`(?<![\w-])eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*`,
+    whole: String.raw`(?<![\w-])eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}`,
   },
-  format('a 1Password token', String.raw`\bops_`, String.raw`[\w-]`, 40, 40),
+  format('a 1Password token', String.raw`\bops_`, String.raw`[\w+/=.-]`, 40, 40), // base64 inside
   { what: 'an npm token', any: String.raw`\bnpm_[A-Za-z0-9]{36}\b`, whole: String.raw`\bnpm_[A-Za-z0-9]{36}\b` },
 ]
 

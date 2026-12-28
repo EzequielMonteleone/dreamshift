@@ -15,18 +15,26 @@ const KEYS = [
   ['an API key', j('sk-ant-', 'api03-', 'A1b2'.repeat(10))],
   ['an API key', j('sk-or-', 'v1-', 'c3d4'.repeat(10))],
   ['an API key', j('sk-', 'e5F6'.repeat(10))],
+  ['an API key', j('sk-', 'Ab3_Cd4-Ef5_Gh6-Ij7_Kl')], // a LiteLLM proxy key: 22 characters
+  ['an API key', j('gsk', '_', 'p7Q8'.repeat(13))],
+  ['an API key', j('xai', '-', 'r9S0'.repeat(20))],
+  ['an API key', j('hf', '_', 't1U2'.repeat(9))],
   ['a Stripe key', j('sk_', 'live_', 'G7h8'.repeat(6))],
   ['a GitHub token', j('ghp', '_', 'i9J0'.repeat(9))],
   ['a GitHub token', j('github', '_pat_', 'k1L2'.repeat(14))],
   ['a GitLab token', j('glpat', '-', 'm3N4'.repeat(6))],
+  ['a Linear key', j('lin', '_api_', 'v3W4'.repeat(10))],
+  ['a HubSpot token', j('pat', '-na1-', '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d')],
   ['a Slack token', j('xoxb', '-1234-5678-abcd')],
+  ['a Slack token', j('xoxe', '-1-', 'y5Z6'.repeat(6))],
   ['a Slack token', j('xapp', '-1-A0B1C2D3E4')],
   ['an AWS key', j('AKIA', 'Q'.repeat(16))],
+  ['an AWS key', j('ASIA', 'R'.repeat(16))],
   ['a Google API key', j('AIza', 'x'.repeat(35))],
   ['a Google token', j('ya29', '.', 'z'.repeat(80))],
   ['a Google token', j('1/', '/0g', 'y'.repeat(80))],
   ['a token (JWT)', j('eyJ', 'a'.repeat(12), '.eyJ', 'b'.repeat(12), '.', 'c'.repeat(12))],
-  ['a 1Password token', j('ops', '_', 'w'.repeat(44))],
+  ['a 1Password token', j('ops', '_', 'eyJz', 'w+x/'.repeat(12), 'y=')],
   ['an npm token', j('npm', '_', 'N5o6'.repeat(9))],
 ]
 
@@ -38,6 +46,8 @@ test('a whole key of every format is masked, refused by the memory store and fou
     assert.equal(secretIn(text), what, key)
     assert.deepEqual(scanText(text, { config }).map((f) => f.rule), ['token'], key)
   }
+  const jwt = KEYS.find(([what]) => what === 'a token (JWT)')[1]
+  for (const text of [`Authorization: Bearer ${jwt}`, `token=${jwt}`]) assert.equal(text.replace(keyPattern('any'), '[hidden]'), text.replace(jwt, '[hidden]'))
 })
 
 test('a key cut short is masked; the checks that refuse or report one let it and placeholders pass', () => {
