@@ -97,7 +97,8 @@ fun NewTaskScreen(
     lastPlace: String? = null,
     incognitoOn: Boolean = false,
     /** Developer (Settings › Optional features, PersonalPrefs.developer): off, no Folder, Runs on or Model here; the task
-     *  starts with the Automatic folder, the default place and the default model (web NewSession `developer`). */
+     *  starts with the Automatic folder, the default model and the place New chat opened on (NewTaskRules.place; web
+     *  NewSession `developer`). */
     developer: Boolean = true,
     /** Back without Start, with the text and files the box holds then (a waiting draft it took waits again with them). */
     onBack: (text: String, files: List<android.net.Uri>, folder: String?, place: String?) -> Unit,

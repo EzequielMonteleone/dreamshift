@@ -220,7 +220,7 @@ struct NewTaskView: View {
                     }
                 }
                 // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
-                // starts on the Automatic folder, the default model and the default place (`create`).
+                // starts on the Automatic folder, the default model and the place New chat opened on (`create`).
                 if !incognito && store.developer {
                 Section {
                     NavigationLink {
@@ -501,7 +501,8 @@ struct NewTaskView: View {
         let id = kept.flatMap { $0.text == text ? $0.id : nil } ?? String(format: "%08x", UInt32.random(in: .min ... .max))
         // Developer off: what the hidden rows would say by default (the web's NewSession: `developer ? cwdPicked : AUTO_FOLDER`).
         let dev = store.developer
-        // The place stays the default one (`place` starts there; its row shows only with Developer).
+        // The place is the one New chat opened on (DraftPlace: the draft's, the last chat's or the default; its row shows
+        // only with Developer), as on the web.
         let cwd = dev ? self.cwd : "auto", place = self.place, incognito = self.incognito
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
         // The next New chat opens on this place (web: `last-place`); incognito leaves no trace.
