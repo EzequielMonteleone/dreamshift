@@ -15,8 +15,7 @@ import kotlinx.serialization.json.booleanOrNull
 object Held {
     fun text(answer: String?): String? {
         val o = runCatching { dev.taskdesk.mobile.api.json.parseToJsonElement(answer.orEmpty()) }.getOrNull() as? JsonObject ?: return null
-        val held = o["held"] as? JsonPrimitive
-        if (held == null || held.isString || held.booleanOrNull != true) return null
+        if ((o["held"] as? JsonPrimitive)?.booleanOrNull != true) return null
         val t = (o["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         return t?.takeIf { it.isNotBlank() }
     }

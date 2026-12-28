@@ -671,7 +671,8 @@ class Api(private val pairing: Pairing) {
                 ?: StackActionReply(ok = ok, error = fallbackError)
         return try {
             val raw = send("/api/tasks/$id/$name", "POST", body, key = key)
-            200 to decode(raw, ok = true)
+            // Held for the owner's OK (Held.kt): its text shows; the caller decides nothing yet.
+            if (held != null) 200 to StackActionReply(ok = true, held = true) else 200 to decode(raw, ok = true)
         } catch (e: ApiException) {
             if (e.code == 409) 409 to decode(e.body, ok = false, fallbackError = e.message)
             else throw e

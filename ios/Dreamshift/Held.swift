@@ -6,14 +6,15 @@ import Foundation
 /// API.exchange reads it and the toast shows it instead of the caller's "Sent".
 enum Held {
     static func text(_ answer: Any?) -> String? {
-        // Only the boolean true (JSONSerialization gives a number 1 as an NSNumber too).
-        guard let a = answer as? [String: Any], let h = a["held"] as? NSNumber, CFGetTypeID(h) == CFBooleanGetTypeID(), h.boolValue,
-              let t = a["text"] as? String, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let a = answer as? [String: Any], a["held"] as? Bool == true, let t = a["text"] as? String, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return t
     }
 
     static func text(data: Data) -> String? { text(try? JSONSerialization.jsonObject(with: data)) }
 
-    /// A call that expects a chat or a card back got a held answer: nothing to open yet, no failure to show.
+    /// The text as the toast, instead of the caller's "Sent" (API.exchange, API.stackAction).
+    @MainActor static func show(_ text: String) { Store.live?.show(text, undo: nil, reopen: nil, icon: "hand.raised") }
+
+    /// A call that expects a chat or a card back got a held answer: nothing to open or decide yet, no failure to show.
     struct Waits: Error {}
 }

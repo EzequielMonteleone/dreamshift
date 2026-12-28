@@ -1767,9 +1767,7 @@ struct API {
         }
         // Held for the owner's OK (a teammate's action in a shared chat, Held.swift): its text shows instead of the
         // caller's "Sent", for every action in one place. The callers' own words come before the answer, so this one stays.
-        if method != "GET", let held = Held.text(data: data) {
-            await MainActor.run { Store.live?.show(held, undo: nil, reopen: nil, icon: "hand.raised") }
-        }
+        if method != "GET", let held = Held.text(data: data) { await Held.show(held) }
         return (data, etag, false)
     }
 
@@ -2513,6 +2511,11 @@ struct API {
             request(path, method: "POST", body: body)
         }, key: key, keyedAlways: key != nil) { try await API.session.data(for: $0) }
         let code = http.statusCode
+        // Held for the owner's OK: its text shows, and the caller treats it as nothing decided yet (Held.Waits).
+        if (200 ..< 300).contains(code), let held = Held.text(data: data) {
+            await Held.show(held)
+            throw Held.Waits()
+        }
         if (200 ..< 300).contains(code) || code == 409 {
             let decoded = (try? JSONDecoder().decode(StackActionReply.self, from: data)) ?? {
                 let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String

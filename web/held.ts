@@ -4,7 +4,7 @@
  * answer of a change with (cases: web/held.cases.json; the phones' Held.swift and Held.kt): the text, or null.
  */
 export function heldText(answer: unknown): string | null {
-  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return null;
+  if (!answer || typeof answer !== 'object') return null;
   const a = answer as { held?: unknown; text?: unknown };
   return a.held === true && typeof a.text === 'string' && a.text.trim() ? a.text : null;
 }

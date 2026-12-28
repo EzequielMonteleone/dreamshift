@@ -2034,11 +2034,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun botAction(id: String, name: String, body: Map<String, Any?>, done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             var answer: String? = null
-            val ok = call { answer = it.action(id, name, body) }
+            var held = false
+            val ok = call { answer = it.action(id, name, body); held = it.held != null }
             if (ok) readBots()
             // A higher budget an agent asked for is only a card (server routes/tasks.ts `budgetAsked`): say so.
             if (ok) BotRules.budgetAsked(answer)?.let { toast.value = Toast(it) }
-            done(ok)
+            // Held for the owner's OK: taken (its text shows), so the sheet clears what was sent.
+            done(ok || held)
         }
     }
 
@@ -2133,6 +2135,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-pick", body, key = idempKey)
                 setPendingPick(id, stack.id, card.id, null)
+                // Held for the owner's OK: nothing decided yet, its text shows instead of "Decided".
+                if (reply.held) { done(Stacks.PickOutcome.ReconciledSame); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) {
                     val errMsg = reply.error ?: tr("Decided already.")
@@ -2183,6 +2187,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-ask", body)
+                if (reply.held) { done(true, null, false); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) done(false, reply.error ?: tr("Did not go through."), false)
                 else {
@@ -2203,6 +2208,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id))
                 setPendingPick(id, stack.id, card.id, null)
+                if (reply.held) { done(null, null); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) {
                     done(null, reply.error ?: tr("Did not go through."))
@@ -2258,6 +2264,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-close", mapOf("stack" to stack.id))
+                if (reply.held) { closedStacks = closedStacks - (id to stack.id); return@launch }
                 if (code == 409) throw ApiException(409, reply.error ?: tr("Did not go through."))
                 patchStackLocal(id, stack.id, reply)
                 toast.value = Toast(tr("Closed {title}", "title" to title), undo = { stackReopen(id, stack) })
@@ -2962,8 +2969,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */
     fun act(id: String, name: String, body: Map<String, Any?> = emptyMap(), done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = call { it.action(id, name, body) }
-            done(ok)
+            var held = false
+            val ok = call { it.action(id, name, body); held = it.held != null }
+            // Held for the owner's OK: taken (its text shows), so the caller moves on as after a send.
+            done(ok || held)
             if (ok) refresh()
         }
     }
