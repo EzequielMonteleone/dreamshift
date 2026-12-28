@@ -69,7 +69,7 @@ jobs:
           CHAT_E2E: '^(web/|server/|shared/|scripts/(chat-|headless)|package\.json$|pnpm-lock\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
           # A server's install and update (the units, the installer, the updater, how the service and gateways take their
           # ports): a pull request touching them is installed on a fresh VM over its base and must answer after the update.
-          SERVER_INSTALL: '^(deploy/|scripts/(install-server|update-server|update-channel|person-gateway|smoke-server-upgrade)\.|scripts/server/|server/index\.ts$|kit/lib/(gateway|loopowner)\.mjs$|\.github/workflows/ci\.yml$)'
+          SERVER_INSTALL: '^(deploy/|scripts/(install-server|update-server|update-channel|person-gateway|smoke-server-upgrade)\.|scripts/server/|server/index\.ts$|kit/lib/(gateway|loopowner)\.mjs$|\.github/actions/server-upgrade/|\.github/workflows/ci\.yml$)'
         run: |
           # A merge-queue fast-forward onto master already passed `CI passed` on this exact commit SHA in merge_group:
           # skip the redundant third run of the core jobs while still letting post-merge macOS jobs (`native`, `mac-cua`)
@@ -472,32 +472,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Deploy checkout on the base
+      - name: Deploy checkout with the base and the pull request
+        id: refs
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           sudo git clone --quiet --no-checkout "https://github.com/${{ github.repository }}.git" /opt/taskdesk-deploy
           sudo git -C /opt/taskdesk-deploy fetch --quiet origin "refs/pull/$PR/merge:refs/remotes/pull/merge"
-          sudo git -C /opt/taskdesk-deploy checkout --quiet --detach "$BASE"
-          echo "candidate=$(sudo git -C /opt/taskdesk-deploy rev-parse refs/remotes/pull/merge)" >> "$GITHUB_ENV"
-      - name: Make the runner's Node available to the systemd units
-        run: |
-          if [[ ! -e /usr/bin/node ]]; then sudo ln -s "$(command -v node)" /usr/bin/node; fi
-          /usr/bin/node --version
-      - name: Install the base (single user, no automatic updates)
-        run: |
-          sudo env TASKDESK_AUTO_UPDATE=0 TASKDESK_MULTIPLAYER=0 SKIP_DOCKER=1 SKIP_MESH_ENGINE=1 WITH_DICTATION=0 \
-            /opt/taskdesk-deploy/scripts/install-server.sh
-      - name: Update to the pull request and check that it answers
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: sudo node scripts/smoke-server-upgrade.mjs --disposable-vm "$BASE" "$candidate"
-      - name: Service state on failure
-        if: failure()
-        run: |
-          sudo systemctl status taskdesk taskdesk.socket --no-pager || true
-          sudo journalctl -u taskdesk -u taskdesk.socket -n 60 --no-pager -o cat || true
+          echo "candidate=$(sudo git -C /opt/taskdesk-deploy rev-parse refs/remotes/pull/merge)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/server-upgrade
+        with:
+          baseline: ${{ github.event.pull_request.base.sha }}
+          candidate: ${{ steps.refs.outputs.candidate }}
 
   # The one required check of this file: it passes when every blocking job above passed (or was skipped on purpose).
   # Post-merge macOS jobs (`native`, `mac-cua`) run on master only and stay out of `needs` so macOS runner queues never
