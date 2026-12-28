@@ -49,7 +49,7 @@ private fun uriSafe(raw: String): String {
 object Omnibox {
     private val SCHEME = Regex("""^[a-z][a-z0-9+.-]*://""", RegexOption.IGNORE_CASE)
     private val WEB = Regex("""^https?://""", RegexOption.IGNORE_CASE)
-    private val FULL_WITH_PATH = Regex("""^https?://[^${Quotes.WS}/?#]+[/?#]""", RegexOption.IGNORE_CASE)
+    private val FULL_WITH_PATH = Regex("""^https?://[^${JsSpace.CLASS}/?#]+[/?#]""", RegexOption.IGNORE_CASE)
     private val BARE_SCHEME = Regex("""^(javascript|vbscript|data|blob|file|about|view-source|mailto|tel|sms|intent):""", RegexOption.IGNORE_CASE)
     private val LOCAL = Regex("""^(localhost|\[::1])(:[0-9]+)?([/?#]|$)""", RegexOption.IGNORE_CASE)
     private val NAMED = Regex("""^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:[0-9]+)?([/?#]|$)""")

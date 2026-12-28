@@ -37,8 +37,8 @@ object IssueRules {
         return cut.ifEmpty { null }
     }
 
-    /** The spaces of JavaScript's `\s`, which the web's rule folds (Java's own `\s` is only ASCII). */
-    private val SPACES = Regex("[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+    /** The spaces of JavaScript's `\s` (JsSpace), which the web's rule folds. */
+    private val SPACES = Regex("[${JsSpace.CLASS}]+")
 
     /** A group's key as a person may type it (web/issues.ts isGroupKey): 1 to 6 capital letters or digits, a letter first. */
     fun isGroupKey(k: String) = Regex("[A-Z][A-Z0-9]{0,5}").matches(k)

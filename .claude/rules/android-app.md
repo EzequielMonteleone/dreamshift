@@ -34,6 +34,8 @@ paths:
   - "android/play/**"
   - ".github/workflows/android.yml"
   - "android/app/src/main/java/dev/taskdesk/mobile/IssueRules.kt"
+  - "android/app/src/main/java/dev/taskdesk/mobile/JsSpace.kt"
+  - "web/textin.cases.json"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/IssuesScreen.kt"
   - "web/issues.ts"
   - "android/app/src/main/java/dev/taskdesk/mobile/FileNames.kt"
@@ -61,6 +63,8 @@ Notification taps go through `MainActivity` and `Store.openNotification` once, a
 Memory on Android keeps the note being added or edited when the phone turns (`NoteEditor` in `ui/SettingsSections.kt`): saved under the note's own name, as the list loads again and the text of one note must not land in another.
 
 Webhooks: Android keeps a new webhook's URL when the phone turns because `MainActivity` handles rotation itself (`android:configChanges` in the manifest), not through saved state: the URL stays in memory only (`created` in `WebhooksPage`, `ui/SettingsSections.kt`), as the server keeps just its hash. The form for a new one is saved, so it stays open with its text.
+
+Regexes run on ICU on a phone, on the JVM in unit tests: ICU takes only the inline flags i, m, s, x and w, so `(?U)` or `Pattern.UNICODE_CHARACTER_CLASS` throws on a real phone (in an object's property it breaks every use of that object) while CI stays green. `NoUnicodeFlagTest` scans `src/main` for both. JavaScript's `\s` is one constant, `JsSpace.CLASS` / `JsSpace.isSpace` (`JsSpace.kt`; Quote, IssueRules, SearchMatch, TextIn and BrowserTools use it), with the list in `web/textin.cases.json` "spaces" (checked against `\s` by `web/textin.test.ts`, by `TextInTest` here and `TextInTests` on the iPhone, whose `TextIn.jsSpace` spells out the same list). Search's `SearchMatch.isSpace` adds U+0085, as `kit/lib/fold.mjs` does.
 
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `cards-iphone`, `cards-web`, `connectors-asks-you`, `password-manager`, `todos-issues`, `view-lists`.
 
