@@ -2296,10 +2296,10 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   });
   const fromPerson = by === 'person' && !redelivered;
   // Automatic (modelroute.ts): the start pick (subscription and model) before the first turn; a person's message that
-  // asks for the strong model moves a task on the fast one up (routeWish).
+  // asks for the strong model moves a task on the fast one up (routeWish, beside the turn: it never waits for it).
   if (task.route && subscriptionOf(getProvider(task.provider), task.owner ?? null)) {
     if (task.route.pick === 'pending') await routeStart(task.id, text);
-    else if (fromPerson && !explain && !run.commandOnly) await routeWish(task.id, text, evIds);
+    else void routeWish(task.id, text, evIds, { person: fromPerson, explain, command: !!run.commandOnly }).catch(() => {});
     const routed = getTask(task.id);
     if (routed) task = { ...task, provider: routed.provider, model: routed.model, route: routed.route ?? null };
   }
@@ -3334,6 +3334,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     },
   });
   run.q = q;
+  // Automatic moved the chat up while this session started (routeWish runs beside the turn): it goes on that model.
+  const moved = task.route?.pick === 'sonnet' ? getTask(task.id) : null;
+  if (moved?.route?.pick === 'opus' && moved.model && moved.model !== task.model) void q.setModel(moved.model).catch(() => {});
   try {
     await readSession(task, run, provider, q, mcp, place, toolEvents);
   } finally {
@@ -7118,6 +7121,9 @@ async function routeUp(taskId: string, why: string): Promise<boolean> {
   const mode = taskRouteMode(now.route, getSettings(now.owner ?? undefined).routeMode);
   const effort = stepUpEffort(mode, now.route.effort);
   updateTask(taskId, { model, route: { ...now.route, pick: 'opus', effort, up: true, errors: 0 } });
+  // A Claude session that runs now moves at once (the SDK's setModel); other engines take the model from their next turn.
+  const live = running.get(taskId)?.q;
+  if (live && model) void live.setModel(model).catch(() => {});
   activity(taskId, 'provider', upText(p.name, model, why, effort));
   logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', effort, provider: p.id, mode, reason: why, title: t.title });
   return true;
@@ -7125,13 +7131,16 @@ async function routeUp(taskId: string, why: string): Promise<boolean> {
 
 /** A person's message to a routed task on the fast model: the early check's small call reads it (with the conversation
  *  before it) and the task moves up when the person asks for the strong model, in any language, without a word list
- *  (#8193). Only the wish moves it up here; whether the task is bigger than it looked stays the early check's one look
- *  after EARLY_CHECK_TURN turns (routeTurnDone). No answer in time: it stays on the fast model. */
-async function routeWish(taskId: string, text: string, evIds: string[]) {
+ *  (#8193). It runs beside the turn, which never waits for it; a Claude session that already runs moves at once
+ *  (routeUp). Only the wish moves it up here; whether the task is bigger than it looked stays the early check's one look
+ *  after EARLY_CHECK_TURN turns (routeTurnDone). No answer in time: it stays on the fast model. No call for an explain
+ *  click, a slash command or a message Dreamshift sent. True: it asked. `ask`: tests give their own. */
+export async function routeWish(taskId: string, text: string, evIds: string[], turn: { person: boolean; explain?: boolean; command?: boolean }, ask = askSmall): Promise<boolean> {
   const t = getTask(taskId);
-  if (t?.route?.pick !== 'sonnet' || !text.trim()) return;
-  const answer = await within(askSmall(earlySystem, earlyPrompt(t, transcript(taskId, 14000, 0, new Set(evIds)), text), t), ROUTE_TIMEOUT_MS).catch(() => '');
+  if (!turn.person || turn.explain || turn.command || t?.route?.pick !== 'sonnet' || !text.trim()) return false;
+  const answer = await within(ask(earlySystem, earlyPrompt(t, transcript(taskId, 14000, 0, new Set(evIds)), text), t), ROUTE_TIMEOUT_MS).catch(() => '');
   if (parseEarly(answer).asked) await routeUp(taskId, ASKED_UP);
+  return true;
 }
 
 /** This task's own Automatic mode (the reply box's model picker), from its next turn. Quality on a task that runs on
@@ -7163,7 +7172,7 @@ async function routeTurnDone(taskId: string) {
   const r = parseEarly(text);
   const now = getTask(taskId);
   if (!now?.route || now.route.pick !== 'sonnet') return;
-  if (r.up) await routeUp(taskId, `early check: ${r.reason}`);
+  if (r.up) await routeUp(taskId, r.asked ? ASKED_UP : `early check: ${r.reason}`);
   else if (text) logRoute({ task: taskId, owner: now.owner ?? null, event: 'early-keep', model: 'sonnet', effort: now.route.effort, provider: now.provider || 'claude', mode: taskRouteMode(now.route, getSettings(now.owner ?? undefined).routeMode), reason: 'early check kept the fast model', title: now.title });
 }
 

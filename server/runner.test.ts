@@ -2465,3 +2465,24 @@ process.stdin.on('data', (c) => {
   assert.ok(t2.googleVerificationAt, 'marks Google verification hold');
   assert.equal(evs2.filter((e) => e.kind === 'assistant').length, 0, 'verification warning is not saved as an assistant reply');
 });
+
+test('Automatic: a wish for the strong model comes from the small check beside the turn (#8193)', async () => {
+  const { routeWish } = await import('./runner.ts');
+  const said = (asked: boolean) => async () => JSON.stringify({ model: 'fast', asked, reason: 'r' });
+  const person = { person: true };
+  const cases: [string, 'sonnet' | 'opus' | null, typeof person & { explain?: boolean; command?: boolean }, () => Promise<string>, boolean, string][] = [
+    ['asked moves up', 'sonnet', person, said(true), true, 'opus'],
+    ['no wish stays fast', 'sonnet', person, said(false), true, 'sonnet'],
+    ['a failed call stays fast', 'sonnet', person, async () => { throw new Error('down'); }, true, 'sonnet'],
+    ['strong already: no call', 'opus', person, said(true), false, 'opus'],
+    ['picked by hand: no call', null, person, said(true), false, 'sonnet'],
+    ['explain: no call', 'sonnet', { person: true, explain: true }, said(true), false, 'sonnet'],
+    ['slash command: no call', 'sonnet', { person: true, command: true }, said(true), false, 'sonnet'],
+  ];
+  for (const [name, pick, turn, ask, calls, model] of cases) {
+    const t = store.createTask({ prompt: 'p', cwd: work, model: pick ?? 'sonnet', owner: 'sam', ...(pick ? { route: { pick, errors: 0, turns: 0 } } : {}) });
+    assert.equal(await routeWish(t.id, 'usa Opus per favore', [], turn, ask), calls, name);
+    assert.equal(store.getTask(t.id)?.model, model, name);
+    if (model === 'opus' && pick === 'sonnet') assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text.includes('You asked for the strong model')), name);
+  }
+});
