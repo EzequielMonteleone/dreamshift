@@ -42,7 +42,7 @@ import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './r
 import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
-import { migrateUndoFields, runMigrations } from './migrate.ts';
+import { migrateFixedBotDefaults, migrateUndoFields, runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { noteStopping, restartNotice } from './serverupdate.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
@@ -841,6 +841,8 @@ try {
 }
 // Tasks from before the one Undo record (store.ts `undo`) move their old fields into it.
 migrateUndoFields();
+// Fixed Bots saved before #8470 drop their copy of the old default name, face and description.
+migrateFixedBotDefaults();
 
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
