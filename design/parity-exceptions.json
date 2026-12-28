@@ -187,7 +187,7 @@
     "on": [
       "web"
     ],
-    "why": "⇧I is a computer shortcut: it shows the Dreamshift network's phone code as a QR code; the phones add another phone in Settings › Environments › Add › Add phone",
+    "why": "⇧I shortcut on the computer shows the Taskdesk network phone join code as a QR code; phones add another phone directly in Settings › Environments › Taskdesk network",
     "reviewWhen": "Pairing links or supported transports change.",
     "watch": [
       "/api/mobile/pair",
@@ -195,7 +195,7 @@
       "PairPhone"
     ],
     "decision": "TAS-298 Tailscale removal 2026-12-17: ⇧I Phone app QR dialog stays computer-only for the Taskdesk network phone join code; phones add another phone in Settings › Environments › Taskdesk network",
-    "review": "2026-12-28 (#8457): only the Escape handling in web/App.tsx and web/Environments.tsx changed (escUsed); GET /api/mobile/pair and the ⇧I QR dialog are unchanged, and phones still add another phone in Settings › Environments › Add › Add phone."
+    "review": "2026-12-28 (phone audit): the reason still holds with today's names: ⇧I is a computer shortcut for the Dreamshift network's phone code, and the phones add another phone in Settings › Environments › Add › Add phone (the Taskdesk network section is gone). GET /api/mobile/pair and the ⇧I dialog are unchanged."
   },
   "settings.places.disconnect-web": {
     "on": [
