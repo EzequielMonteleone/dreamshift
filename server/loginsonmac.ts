@@ -116,7 +116,7 @@ async function onMintMessage(p: string, g: LoginGrant, m: Record<string, unknown
     return;
   }
   if (m.t === 'logins-minted') return void answerRemint(p, g.id, who, m);
-  if (m.t === 'logins-mint-failed' && g.claimedBy === who) return void failLogin(p, g.id, m.error, 'mac');
+  if (m.t === 'logins-mint-failed' && g.claimedBy === who) return void failLogin(p, g.id, m.error, 'mac', undefined, who);
 }
 
 /** The Mac's answer (Touch ID there): the opened tokens, or no. Tokens never go into a log. */
@@ -137,8 +137,9 @@ export async function onMacLoginsEvent(person: string | null, m: Record<string, 
     console.log(`[logins] ${g.id}: denied on the Mac`);
     return;
   }
-  // A mint request goes on after its claim (approving); every other one only while it is open.
-  if (g.state !== 'pending' && !(g.mint && g.state === 'approving')) return;
+  // A mint request goes on after its claim, and its answer counts also after the request ended (a late one still brings
+  // the rotated sign-in and ends the device's refresh, approveLogin); every other one only while it is open.
+  if (g.state !== 'pending' && !g.mint) return;
   // A computer that was removed (or whose guard is off, without a bound key) approves nothing, also from a dialog shown
   // before.
   if (!from || !computerTrusted(p, from)) {

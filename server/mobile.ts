@@ -881,7 +881,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       if (parts.length === 5 && parts[4] === 'minted') return json(res, 200, { ok: answerRemint(person, parts[3], 'phone', body) });
       // Face ID passed but the phone could not do it (1Password, the network, the app): ended with why, never denied.
       if (parts.length === 5 && parts[4] === 'fail') {
-        const g = failLogin(person, parts[3], body.error, 'phone');
+        const g = failLogin(person, parts[3], body.error, 'phone', undefined, 'phone');
         return json(res, 200, { grant: { id: g.id, state: g.state, error: g.error ?? g.result?.error ?? null }, retry: g.retry !== false && g.kind !== 'change' });
       }
       // The person's "Try again" after a failure: the same request once more (a new id the phone then shows).
