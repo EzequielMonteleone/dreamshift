@@ -1219,7 +1219,7 @@ function takeOver(g: LoginGrant, who: string) {
   }
   for (const id of before) {
     const x = getLoginGrant(id);
-    if (x && !keyOf(x).some((k) => holders.get(k)?.grant === id)) forgetMint(id);
+    if (x && !keyOf(x).some((k) => holders.get(k)?.grant === id)) (written.delete(id), forgetMint(id));
   }
 }
 /** Whether this request's device (`who`, else the one that claimed it) holds its sign-in now. */
@@ -1269,11 +1269,20 @@ export const setLateResealed = (fn: LateResealed) => void (lateResealed = fn);
  */
 function keepResealed(g: LoginGrant, who: string, box: Sealed): boolean {
   if (!g.claimBox || !holdsSignin(g, who) || busyFor(g, who)) return false;
+  // A box this request was handed or wrote before is never written again: an answer sent again after a later refresh
+  // (the claim's, a /fail, a late /minted) carries a refresh token that was used since.
+  const h = boxHash(box);
+  const seen = written.get(g.id) ?? new Set<string>();
+  if (h === g.claimBox || seen.has(h)) return false;
   if (!lateResealed(g, box, g.claimBox, boxHash)) return false;
-  g.claimBox = boxHash(box);
+  seen.add(g.claimBox).add(h);
+  written.set(g.id, seen);
+  g.claimBox = h;
   save();
   return true;
 }
+/** The boxes each holding request was handed or wrote (`keepResealed`): memory only, like the holders. */
+const written = new Map<string, Set<string>>();
 
 /** Requests whose sign-in is being written back while they no longer approve ("Fills at once", connseal.ts
  *  finishUnseal): no other request of it is claimed meanwhile. */
@@ -1354,6 +1363,9 @@ export function askRemint(grantId: string, ms = REMINT_MS): Promise<Minted | nul
   // Taken over by a newer approval of the sign-in (its device may hold a refresh token used since), or another
   // refresh of it runs: this approval asks the person again.
   if (!had && (!holdsSignin(g) || leased(g) || busyFor(g, g.claimedBy))) return Promise.resolve(null);
+  // A computer is asked over its live channel only: one that is not connected now is not asked, and its approval
+  // does not hold the sign-in for nothing (a phone is asked by push and its poll).
+  if (!had && !remintReaches(g)) return Promise.resolve(null);
   if (!had) takeLease(g, g.claimedBy, 'remint');
   if (had) return new Promise((resolve) => {
     const prev = had.resolve;
@@ -1374,6 +1386,9 @@ export function askRemint(grantId: string, ms = REMINT_MS): Promise<Minted | nul
     tellMint(g, 'remint');
   });
 }
+/** Whether a later refresh's ask reaches the claiming device now (loginsonmac.ts sets it for computers). */
+let remintReaches: (g: LoginGrant) => boolean = () => true;
+export const setRemintReach = (fn: (g: LoginGrant) => boolean) => void (remintReaches = fn);
 /** Whether a refresh waits for this device's answer (the phone's view shows it). */
 export const remintWaiting = (grantId: string) => remints.has(grantId);
 
@@ -2291,6 +2306,7 @@ export function _reset() {
   saved = { people: {}, grants: [] };
   leases.clear();
   holders.clear();
+  written.clear();
   secrets.clear();
   cardSecrets.clear();
   waiters.clear();
@@ -2300,6 +2316,7 @@ export function _restart() {
   saved = null;
   leases.clear();
   holders.clear();
+  written.clear();
   secrets.clear();
   cardSecrets.clear();
   waiters.clear();

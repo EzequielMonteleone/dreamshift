@@ -11,7 +11,7 @@
 // one code on both that also covers the Mac's logins key (macguardsig.ts pairCode); right after it the iPhone signs that
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
-import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimMint, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, vaultsOf } from './sitelogins.ts';
+import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimMint, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, setRemintReach, vaultsOf } from './sitelogins.ts';
 import { guardNotify, macGuardOf, macReachable, onMacCaps, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
 
@@ -187,6 +187,13 @@ export function dismissAllOnMac(person: string, node?: string | null, publicKey?
     else dismissEverywhere(person, g.id);
   }
 }
+
+// A computer is asked for a later refresh only while it is connected (asks are never queued for it).
+setRemintReach((g) => {
+  if (!g.claimedBy?.startsWith('computer:')) return true;
+  const target = computersOf(g.person).find((m) => computerWho(m) === g.claimedBy);
+  return !!target && macReachable(macPerson(g.person), MINT_CAP, target.node ?? null);
+});
 
 // A sealed connector's mint request: claimed (the other computers close their dialog), a refresh later in the
 // approval (only the computer that claimed it), the approval over (every computer drops what it holds for it).

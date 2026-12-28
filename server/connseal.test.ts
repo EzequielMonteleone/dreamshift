@@ -475,7 +475,12 @@ test('one device holds a sign-in: a newer approval waits for the running refresh
   const stale = (await cm.mintHeld(keep, { seal: sealed.seal, fetch: providerFetch })) as Record<string, unknown>;
   sl.answerRemint('ann', a.id, 'phone', stale);
   assert.equal(signinValue('ann', 'gmail').mint.refreshToken, byA);
+  // A computer that is not connected is not asked, and its approval holds the sign-in for nothing.
+  assert.equal(await sl.askRemint(b.id, 20), null);
+  assert.equal(sl.startRemint('ann', b.id, who('computer')), false);
+  plugMac('ann', 'ann-mac', ['logins-ask', 'logins-mint']);
   assert.equal(await cs.remintFor(v.getGrant(gb.id)!), true);
+  mc._test.conns.delete('ann');
   provider.rotate = false;
   assert.notEqual(signinValue('ann', 'gmail').mint.refreshToken, byA);
   // A restart frees every sign-in and every holder.
@@ -522,9 +527,20 @@ test('a phone refreshes later only after remint-start, once per ask; a resent cl
   const b = ask(tb);
   await assert.rejects(sl.claimMint('ann', b.id, b.rev, 'phone', 'phone', 'phone', 0), /being finished/);
   provider.rotate = true;
+  const first = (await cm.mintHeld(keep, { seal: sealed.seal, fetch: providerFetch })) as Record<string, unknown>;
+  sl.answerRemint('ann', a.id, 'phone', first);
+  assert.ok(await asked);
+  // A newer refresh writes a newer sign-in; the first answer sent again (or in a /fail) never brings back its token,
+  // which the provider took since.
+  const again = sl.askRemint(a.id, 5000);
+  assert.equal(sl.startRemint('ann', a.id, 'phone'), true);
   sl.answerRemint('ann', a.id, 'phone', (await cm.mintHeld(keep, { seal: sealed.seal, fetch: providerFetch })) as Record<string, unknown>);
   provider.rotate = false;
-  assert.ok(await asked);
+  assert.ok(await again);
+  const newest = signinValue('ann', 'gmail').mint.refreshToken;
+  sl.answerRemint('ann', a.id, 'phone', first);
+  sl.failLogin('ann', a.id, 'late', 'phone', undefined, 'phone', { error: 'late', resealed: first.resealed });
+  assert.equal(signinValue('ann', 'gmail').mint.refreshToken, newest, 'an answer sent again is never written back');
   // B's phone refreshes at its claim but cannot hand the answer over: its /fail brings the rotated sign-in, kept.
   const { mint } = await sl.claimMint('ann', b.id, b.rev, 'phone', 'phone', 'phone', 0);
   const m = cm.claimedMint(cm.readMint(mint)!, mint).mint;
