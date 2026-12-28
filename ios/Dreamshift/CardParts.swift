@@ -136,8 +136,9 @@ enum CardParts {
     /// spaces around an address are the web's `\s` (ICU's leaves out the vertical tab and U+FEFF); a link's address and
     /// title are split by ASCII spaces only, as in CommonMark. Last: what looks like a link but is none (a space in the
     /// address, an open title) is kept as written.
-    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?://[^\s\x{0B}\x{FEFF}<>`]+)>|((?:https?://|www\.)(?:(?![\s\x{0B}\x{FEFF}<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
-    private static let fence = try! NSRegularExpression(pattern: #"^[ \t]*(`{3,}|~{3,})"#)
+    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?://[^\s\x{0B}\x{FEFF}<>`]+)>|((?:https?://|www\.)(?:(?![\s\x{0B}\x{FEFF}<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
+    /// A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.
+    private static let fence = try! NSRegularExpression(pattern: #"^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))"#)
     /// A list's mark and the spaces or tabs after it (a no-break space is text).
     private static let listMark = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+"#)
     private static let held = try! NSRegularExpression(pattern: #"\x{1}(\d+)\x{1}"#)
@@ -165,17 +166,22 @@ enum CardParts {
             m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i))
         }
         var open = ""
+        // Where the last list item's text starts: a fence may be indented that far (and 3 more), as under a list item.
+        var item = 0
         var lines: [String] = []
         for line in md.components(separatedBy: "\n") {
             let ns = line as NSString
             let all = NSRange(location: 0, length: ns.length)
-            let f = fence.firstMatch(in: line, range: all).flatMap { group($0, 1, ns) }
+            let fm = fence.firstMatch(in: line, range: all)
+            let f = fm.flatMap { group($0, 2, ns) ?? group($0, 3, ns) }
             if !open.isEmpty {
                 if let f, f.first == open.first, f.count >= open.count, line.trimmingCharacters(in: .whitespaces).count == f.count { open = "" } else { lines.append(line) }
                 continue
             }
-            if let f { open = f; continue }
+            if let fm, let f, (group(fm, 1, ns) ?? "").count <= item + 3 { open = f; continue }
             let list = listMark.firstMatch(in: line, range: all)
+            if let list { item = list.range.length }
+            else if !line.trimmingCharacters(in: .whitespaces).isEmpty, line.prefix(while: { $0 == " " || $0 == "\t" }).count < item { item = 0 }
             let rest = list.map { ns.substring(from: $0.range.length) } ?? line
             let rs = rest as NSString
             var kept: [String] = []
@@ -208,7 +214,7 @@ enum CardParts {
     }
 
     /// A card's quote that starts at `lines[at]` (a line starting with `>`): its Markdown, each line without its `>` and
-    /// one space after it, a tab there counted to the next stop of 4 as marked does on the web, and the index after it.
+    /// one space after it (a tab right after it: the rest of its stop of 4, as marked does on the web), and the index after it.
     static func quoteAt(_ lines: [String], _ at: Int) -> (source: String, next: Int) {
         var i = at
         var q: [String] = []
@@ -219,14 +225,11 @@ enum CardParts {
             while chars[k] != ">" { col = chars[k] == "\t" ? col + 4 - col % 4 : col + 1; k += 1 }
             col += 1
             k += 1
+            // One space after `>` goes; a tab there leaves the rest of its stop.
             var lead = ""
-            while k < chars.count, chars[k] == " " || chars[k] == "\t" {
-                let w = chars[k] == "\t" ? 4 - col % 4 : 1
-                lead += String(repeating: " ", count: w)
-                col += w
-                k += 1
-            }
-            q.append(String(lead.dropFirst(lead.hasPrefix(" ") ? 1 : 0)) + String(chars[k...]))
+            if k < chars.count, chars[k] == " " { k += 1 }
+            else if k < chars.count, chars[k] == "\t" { k += 1; lead = String(repeating: " ", count: 3 - col % 4) }
+            q.append(lead + String(chars[k...]))
             i += 1
         }
         return (q.joined(separator: "\n"), i)

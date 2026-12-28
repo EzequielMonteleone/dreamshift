@@ -38,10 +38,11 @@ export function linkLine(src: string): LinkLine | null {
 // space is part of the address). Last: what looks like a link but is none in Markdown (a space in the address, an open
 // title) is kept as written, so its address never turns into its label.
 const QUOTE_PARTS = new RegExp(
-  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?:\/\/[^\s<>\x60]+)>|((?:https?:\/\/|www\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
+  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?:\/\/[^\s<>\x60]+)>|((?:https?:\/\/|www\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
   'gu',
 );
-const FENCE = /^[ \t]*(`{3,}|~{3,})/;
+// A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.
+const FENCE = /^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))/;
 // A list's mark and the spaces or tabs after it (Markdown: never another space, so a no-break space is text).
 const LIST_MARK = /^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+/;
 // An address or an escaped sign waits as \u0001<n>\u0001 while the marks go (`unmarkedLine`), so a `_`, `*` or
@@ -54,19 +55,24 @@ const HELD = /\u0001(\d+)\u0001/g;
  *  shows a link on its own line as a row with a shortened address and "Open", and a named link as its label. */
 export function quoteCopy(md: string): string {
   let fence = '';
+  // Where the last list item's text starts: a fence may be indented that far (and 3 more), as under a list item.
+  let item = 0;
   const lines: string[] = [];
   for (const line of md.split('\n')) {
-    const f = FENCE.exec(line)?.[1];
+    const m = FENCE.exec(line);
+    const f = m?.[2] ?? m?.[3];
     if (fence) {
       if (f && f[0] === fence[0] && f.length >= fence.length && !line.trim().slice(f.length)) fence = '';
       else lines.push(line);
       continue;
     }
-    if (f) {
+    if (m && f && m[1].length <= item + 3) {
       fence = f;
       continue;
     }
     const list = LIST_MARK.exec(line);
+    if (list) item = list[0].length;
+    else if (line.trim() && /^[ \t]*/.exec(line)![0].length < item) item = 0;
     const held: string[] = [];
     const hold = (s: string) => `\u0001${held.push(s) - 1}\u0001`;
     const rest = (list ? line.slice(list[0].length) : line).replace(
@@ -92,22 +98,31 @@ export function quoteCopy(md: string): string {
  *  text), so every later quote still gets its own Markdown. */
 export function quoteSources(tokens: Token[]): (string | null)[] {
   const out: (string | null)[] = [];
-  // HTML <blockquote> tags may open in one token and close in a later one (or sit inline in a paragraph): one depth
-  // for the whole walk. A tag inside a comment is no tag.
-  let depth = 0;
+  // HTML <blockquote> tags may open in one token and close in a later one (or sit inline in a paragraph): one stack of
+  // open tags for the whole walk. A container's end tag closes a quote left open in it, as the browser does, and so does
+  // the end of a list item or a table cell. A tag inside a comment is no tag.
+  const open: string[] = [];
   const html = (raw: string) => {
-    for (const m of raw.replace(/<!--[\s\S]*?(?:-->|$)/g, '').matchAll(/<(\/?)blockquote\b[^>]*>/gi)) {
-      if (m[1]) depth = Math.max(0, depth - 1);
-      else if (depth++ === 0) out.push(null);
+    for (const m of raw.replace(/<!--[\s\S]*?(?:-->|$)/g, '').matchAll(/<(\/?)(blockquote|details|div|li|td|th|pre|section|table)\b[^>]*>/gi)) {
+      const tag = m[2].toLowerCase();
+      if (!m[1]) {
+        if (tag === 'blockquote' && !open.includes('blockquote')) out.push(null);
+        open.push(tag);
+      } else if (open.includes(tag)) open.length = open.lastIndexOf(tag);
     }
+  };
+  const inside = (list: Token[]) => {
+    const was = open.length;
+    walk(list);
+    open.length = Math.min(open.length, was);
   };
   const walk = (list: Token[]) => {
     for (const t of list) {
       if (t.type === 'blockquote') {
-        if (depth === 0) out.push((t as Tokens.Blockquote).text);
+        if (!open.includes('blockquote')) out.push((t as Tokens.Blockquote).text);
       } else if (t.type === 'html') html(t.raw);
-      else if ('items' in t) walk((t as Tokens.List).items);
-      else if ('rows' in t) for (const row of [(t as Tokens.Table).header, ...(t as Tokens.Table).rows]) for (const c of row) walk(c.tokens);
+      else if ('items' in t) for (const it of (t as Tokens.List).items) inside(it.tokens);
+      else if ('rows' in t) for (const row of [(t as Tokens.Table).header, ...(t as Tokens.Table).rows]) for (const c of row) inside(c.tokens);
       else if ('tokens' in t && t.tokens) walk(t.tokens);
     }
   };
