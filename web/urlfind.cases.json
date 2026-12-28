@@ -1,0 +1,74 @@
+{
+  "cases": [
+    {
+      "name": "a Chinese comma ends the address",
+      "md": "见 https://example.com/a，然后看",
+      "link": "https://example.com/a"
+    },
+    {
+      "name": "a Chinese full stop ends it, Chinese letters stay",
+      "md": "https://example.com/路径。",
+      "link": "https://example.com/路径"
+    },
+    {
+      "name": "a corner bracket ends a www address",
+      "md": "见 www.example.com」",
+      "link": "www.example.com"
+    },
+    {
+      "name": "the ASCII full stop before it goes too",
+      "md": "https://example.com/a.，b",
+      "link": "https://example.com/a"
+    },
+    {
+      "name": "a Hindi danda ends it",
+      "md": "ver https://example.com/x।",
+      "link": "https://example.com/x"
+    },
+    {
+      "name": "letters of every script stay in it",
+      "md": "https://ja.wikipedia.org/wiki/東京 ok",
+      "link": "https://ja.wikipedia.org/wiki/東京"
+    },
+    {
+      "name": "an ASCII full stop at the end goes",
+      "md": "See https://example.com.",
+      "link": "https://example.com"
+    },
+    {
+      "name": "a mail address ends at the Chinese comma",
+      "md": "mail name@example.com，谢谢",
+      "link": "name@example.com"
+    },
+    {
+      "name": "an apostrophe right after the host ends it",
+      "md": "see https://example.com's page",
+      "link": "https://example.com"
+    },
+    {
+      "name": "a backtick ends it",
+      "md": "https://example.com/a`",
+      "link": "https://example.com/a"
+    },
+    {
+      "name": "a path keeps its apostrophe",
+      "md": "https://example.com/Schindler's_List ok",
+      "link": "https://example.com/Schindler's_List"
+    },
+    {
+      "name": "a bracket pair stays, the closing one of the sentence goes",
+      "md": "(see https://en.wikipedia.org/wiki/Mercury_(planet))",
+      "link": "https://en.wikipedia.org/wiki/Mercury_(planet)"
+    },
+    {
+      "name": "bold marks around it are not in it",
+      "md": "open https://example.com/x*",
+      "link": "https://example.com/x"
+    },
+    {
+      "name": "an upper-case scheme links too",
+      "md": "see HTTPS://example.com/a，然后",
+      "link": "HTTPS://example.com/a"
+    }
+  ]
+}

@@ -99,9 +99,32 @@ object Md {
 
     // The last one: only `~~two tildes~~` cross text out, as on the web (web/strike.ts) and the iPhone, so "3~5 days,
     // 10~20 dollars" stays as written.
-    private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\(((?:https?://|/(?!/))[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)|(?<!~)~~(?=[^\s~])(.*?[^\s~])~~(?!~)""")
+    // A bare address ("https://…", "www.…", an ASCII letter or digit after it, as marked asks) links too, cut by
+    // bareLinkEnd as on the web and the iPhone; inside bold, italics or strikethrough it stays text here.
+    private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\(((?:https?://|/(?!/))[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)|(?<!~)~~(?=[^\s~])(.*?[^\s~])~~(?!~)|(?<![\w/@])((?i:https?://|www\.)[a-zA-Z0-9-][^\s<]*)""")
 
-    /** Inline marks: **bold**, *italic*, ~~struck~~, `code`, [links](https://…) and [server files](/path); headings bold,
+    private val HOST_APOSTROPHE = Regex("""^([a-z][\w+.-]*://[^/?#']*)'.*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val NOT_IN_ADDRESS = Regex("""[\s\p{Z}\uFEFF]|(?![\x00-\x7F])\p{P}""")
+
+    /** Where a bare link in a message ends, as on the web (web/urlfind.ts: urlChar, then urlEnd(…, true); the cases of
+     *  web/urlfind.cases.json) and the iPhone (Markdown.swift bareLinkEnd): at a space or any punctuation outside ASCII
+     *  ("，。「」", "।"), then without its last `.,;:!?'"*`_~`, a `)` or `]` without its opening one, and an apostrophe
+     *  right after the host with all after it. */
+    fun bareLinkEnd(s: String): String {
+        var url = NOT_IN_ADDRESS.find(s)?.let { s.substring(0, it.range.first) } ?: s
+        HOST_APOSTROPHE.find(url)?.let { url = it.groupValues[1] }
+        while (url.isNotEmpty()) {
+            val last = url.last()
+            url = when {
+                last in ".,;:!?'\"*`_~" -> url.dropLast(1)
+                (last == ')' || last == ']') && url.count { it == (if (last == ')') '(' else '[') } < url.count { it == last } -> url.dropLast(1)
+                else -> return url
+            }
+        }
+        return url
+    }
+
+    /** Inline marks: **bold**, *italic*, ~~struck~~, `code`, [links](https://…), bare links and [server files](/path); headings bold,
      *  "- " items as "• ". */
     fun inline(text: String, linkColor: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
         text.split('\n').forEachIndexed { i, raw ->
@@ -112,10 +135,21 @@ object Md {
             Regex("^(\\s*)[-*]\\s+").find(line)?.let { line = it.groupValues[1] + "• " + line.substring(it.value.length) }
             val start = length
             var at = 0
-            for (m in INLINE.findAll(line)) {
+            var m = INLINE.find(line)
+            while (m != null) {
                 append(line.substring(at, m.range.first))
                 val (b, c, label, url, it2) = m.destructured
                 val struck = m.groupValues[6]
+                val bare = m.groupValues[7]
+                if (bare.isNotEmpty()) {
+                    // The rest after the address ("，然后", "'s page") is read again: its marks still count.
+                    val address = bareLinkEnd(bare)
+                    if (address.isEmpty()) append(line[m.range.first])
+                    else withLink(LinkAnnotation.Url(if (address.startsWith("www.")) "http://$address" else address, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) { append(address) }
+                    at = m.range.first + maxOf(address.length, 1)
+                    m = INLINE.find(line, at)
+                    continue
+                }
                 when {
                     struck.isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(struck) }
                     b.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(b) }
@@ -128,6 +162,7 @@ object Md {
                     else -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(it2) }
                 }
                 at = m.range.last + 1
+                m = INLINE.find(line, at)
             }
             append(line.substring(at))
             // Headings stay close to the body (h1 at most 1.4x): h1 1.25x, h2 1.125x, h3 to h6 body size, all semibold.
