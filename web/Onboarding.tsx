@@ -38,9 +38,10 @@ import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
 import { END, menuTourContext, back as flowBack, begin, finishLater, forward, isShown, jump as flowJump, phaseStates, retrace as flowRetrace, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { clientOs } from './device.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
-const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
+const onMac = clientOs() === 'mac';
 /** The answers of "Let agents use apps on this computer?": yes first, recommended and preselected. */
 const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: boolean }[] = [
   // i18n-ignore (English keys, translated where they show)

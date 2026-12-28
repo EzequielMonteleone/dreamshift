@@ -10,7 +10,8 @@ import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
 import { firstChar, isMultiplayer, myId, personColor } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
-import { canNotify } from "./notify.ts";
+import type { canNotify } from "./notify.ts";
+import { Skeleton } from "./components/ui/skeleton.tsx";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
@@ -764,11 +765,11 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
         setEndpoint(null);
         fail(e);
       });
-  const allowed = canNotify() === "on";
+  // App mounts this row only while the browser allows notifications (it reads the permission, #8453).
   useEffect(() => {
-    if (allowed) void on();
+    void on();
   }, []);
-  if (!webPushPossible() || !allowed) return null;
+  if (!webPushPossible()) return null;
   const test = () => {
     if (!endpoint) return;
     setNote({ text: tr("Sending…") });
@@ -790,7 +791,7 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
       )}
       {note && !note.warn && <span className="muted">{note.text}</span>}
       {endpoint === undefined ? (
-        <span className="muted">…</span>
+        <Skeleton shape="block" className="sk-badge" />
       ) : endpoint ? (
         <>
           <Badge tone="ok">{tr("On")}</Badge>

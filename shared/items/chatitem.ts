@@ -682,13 +682,6 @@ export function foldSliceForWire<E extends object>(list: (E & { item?: ChatItem 
   return [];
 }
 
-/** When a task's running turn started, for toItem: Infinity when none runs (every open step was interrupted). */
-export function liveSinceOf(task: { busy?: boolean; status?: string; turnStartedAt?: number | null } | null | undefined): number | undefined {
-  if (!task) return undefined;
-  if (!(task.busy || task.status === 'working')) return Infinity;
-  return typeof task.turnStartedAt === 'number' ? task.turnStartedAt : undefined;
-}
-
 /** WithItemsOptions derived from a task. */
 export function itemOptsOf(task: { busy?: boolean; status?: string; pending?: string | null; limitLogin?: boolean | null; turnStartedAt?: number | null } | null | undefined, extra: Partial<WithItemsOptions> = {}): WithItemsOptions {
   if (!task) return extra;

@@ -4,7 +4,7 @@
 // (ModelTrigger), New task, ⌘K › Model, ⇧A and the Models page. The options per model come from the service
 // (`Model.options`, web/modeloptions.ts); a task keeps its picks in `Task.traits`; the last picks per model are kept
 // on this device (like T3's sticky options) and go with the next pick of that model. Pure rules in modelpicker.ts.
-import { ariaKeys } from './keys.ts';
+import { ariaKeys, isMacLike } from './keys.ts';
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import { api, logoKey, type Model, type ProviderStatus, type RouteMode, type Task } from './api.ts';
 import { I } from './icons.tsx';
@@ -92,8 +92,8 @@ export function optionsOf(models: Model[], providers: ProviderStatus[], p: Pick)
 }
 
 const OPEN_KEY_MAC = '⌘⇧M';
+const isMac = isMacLike();
 const mod = (e: KeyboardEvent | React.KeyboardEvent) => e.metaKey || e.ctrlKey;
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const OPEN_KEY = isMac ? OPEN_KEY_MAC : 'Ctrl+Shift+M'; // i18n-ignore: key names
 
 export function ModelPicker({

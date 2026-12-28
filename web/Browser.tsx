@@ -23,6 +23,7 @@ import { PageDialogBox } from './PageDialog.tsx';
 import type { PageDialog } from './pagedialog.ts';
 import type { HistEntry } from './omnibox.ts';
 import { clipEnd } from "../shared/text/clip.ts";
+import { sizeText } from './sizetext.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -863,7 +864,7 @@ export function ServerBrowser({
   const sendDownload = async (d: Download) => {
     if (!taskId || !d.path) return;
     setDlSent((cur) => new Set(cur).add(d.id));
-    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').then(
+    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${sizeText(d.received)}).`, 'continue').then(
       () => void recordCant(t('Sent {name} to the agent', { name: d.name }), t('The agent already has it.')),
       (e: Error) => setError(e.message),
     );
@@ -1210,7 +1211,7 @@ export function ServerBrowser({
               <div key={d.id} className="bp-dl" role="listitem">
                 <span className="bp-dl-name" title={d.url}>
                   <strong>{d.name}</strong>
-                  <span>{d.state === 'progress' ? `${tr('Downloading…')} ${pct(d)}` : d.state === 'canceled' ? tr('Canceled') : `${bytes(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
+                  <span>{d.state === 'progress' ? `${tr('Downloading…')} ${pct(d)}` : d.state === 'canceled' ? tr('Canceled') : `${sizeText(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
                 </span>
                 {d.state === 'done' && (
                   <>
@@ -1359,10 +1360,7 @@ type Pin = { id: number; task: string; url: string; selector: string; note: stri
 type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
 /** "1 cookie" or "{n} cookies" (Send login to server: a site, its cookie names, the button). */
 const cookiesText = (n: number) => (n === 1 ? t('1 cookie') : t('{n} cookies', { n }));
-const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : bytes(d.received));
-function bytes(n: number): string {
-  return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
+const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : sizeText(d.received));
 /** A file from the server browser, saved on this device. */
 function saveFile(name: string, data: string) {
   const bin = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));

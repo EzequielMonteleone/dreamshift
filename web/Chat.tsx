@@ -942,18 +942,6 @@ export function remindTip(at: string, reply?: string): string {
   return reply?.trim() ? translate(getLang(), "Puts this chat in Later until {when}; then the agent goes on by itself", { when: whenAt(until) }) : translate(getLang(), "Puts this chat in Later until {when}; then it comes back to Needs you", { when: whenAt(until) });
 }
 
-/** The time of an agent's remind button, with a bell. `bare`: inside a next step's kind tag. */
-export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
-  const tr = useT();
-  const until = remindAtOf(at);
-  const body = (
-    <>
-      <I.bell /> {until === null ? tr("Passed") : whenAt(until)}
-    </>
-  );
-  return bare ? body : <span className="step-kind kind-remind">{body}</span>;
-}
-
 /** The icon of each name the server gives an activity row (web/activityitem.ts ActIcon). */
 const ACT_ICON: Record<ActIcon, () => ReactNode> = {
   globe: I.globe,

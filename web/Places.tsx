@@ -16,7 +16,8 @@ import { Label } from "./components/ui/label.tsx";
 import { inOverlay, escUsed } from "./typing.ts";
 import { serverText, t, uiLocale, useT } from './i18n.ts';
 
-const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
+/** A memory size in GB with one decimal, in the app's language ("7,5" in German). */
+const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toLocaleString(uiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 
 export const AUTO = 'auto';
 

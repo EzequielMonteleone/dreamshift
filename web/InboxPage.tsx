@@ -72,12 +72,13 @@ import { dayOf, shiftDay } from "./inboxcalendar.ts";
 const CAL_BESIDE = 900;
 import { emojify, fromSlackText, mentionPool, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
-import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
+import { formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
 import { INBOX_RESTORE, outboxPending, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
 import { givenBackText, noReplyFirst, noReplyIds, replyComposeOf, type OutBody, type Remind, type ReplyCompose as Compose } from "./sendlater.ts";
+import { sizeText } from "./sizetext.ts";
 
 /** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
  *  panel under it. */
@@ -269,8 +270,6 @@ function addSource(what: string, fields: Parameters<typeof api.inboxAddSource>[0
 }
 /** An action that has gone out (to an agent, to a channel): Z says so instead of taking back the step before it. */
 const cant = (what: string, why: string) => void recordCant(what, why);
-
-export const threadRef = (t: Pick<InboxThread, "id" | "subject" | "people">) => `[Inbox thread ${t.id}: ${t.subject || t.people.join(", ") || "conversation"}] `;
 
 // ---------------- The list ----------------
 
@@ -1894,7 +1893,7 @@ export function InboxThreadPane(props: {
                 {mm.files.map((f, i) => (
                   <span key={`${f.name}-${i}`} className="ib-file" title={f.mime}>
                     <I.clip /> {f.name}
-                    {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
+                    {f.size ? <span className="muted"> · {sizeText(f.size)}</span> : null}
                   </span>
                 ))}
               </div>
@@ -2185,7 +2184,7 @@ export function InboxThreadPane(props: {
                     return (
                       <span key={`${f.name}-${i}`} className={`ib-file ${out ? "out" : ""}`} title={f.mime}>
                         <I.clip /> {f.name}
-                        {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
+                        {f.size ? <span className="muted"> · {sizeText(f.size)}</span> : null}
                         <IconButton size="sm" className="ib-file-x" onClick={flip} label={out ? tr("Attach {name} again", { name: f.name }) : tr("Leave out {name}", { name: f.name })} tip={out ? tr("Attach again") : tr("Leave out")}>
                           {out ? <I.plus /> : <I.close />}
                         </IconButton>

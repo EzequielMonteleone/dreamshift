@@ -2,7 +2,6 @@
 // Reiner, Stefanie & Me" in the head, links instead of raw `<mailto:…>`, and the sign-off's tail (signature, quoted
 // mail, footers) folded behind "···". Pure and tested (mailview.test.ts); the HTML side is in MailBody.tsx.
 import { norm } from "./inboxsearch.ts";
-import { humanSize } from "./sidepane.ts";
 import { firstNameOf } from "./snippets.ts";
 import { urlChar, urlEnd } from "./urlfind.ts";
 
@@ -213,11 +212,6 @@ export function linkify(text: string): Seg[] {
   }
   plain(src.slice(last));
   return out;
-}
-
-/** "1.2 MB" for an attachment's size, the side pane's rule: a size just under 1 MB reads "1.0 MB", not "1024 KB". */
-export function fileSize(n: number): string {
-  return n ? humanSize(n) : "";
 }
 
 /** Mail whose HTML sets its own colours (newsletters, layouts) shows on a white sheet in dark mode, like Gmail; plain
