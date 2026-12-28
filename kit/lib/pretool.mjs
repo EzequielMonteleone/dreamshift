@@ -6,10 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import dreamshiftPaths from './dreamshift-paths.cjs'
-import { readTextSafe } from './safefile.mjs'
-
-/** The largest settings file read for hooks: a link to a device or a huge file is no settings file. */
-const SETTINGS_MAX = 1024 * 1024
+import { readRepoFile } from './safefile.mjs'
 
 /** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from `cwd` up to the
  *  repository root: .taskdesk/ and .claude/ settings.json + settings.local.json); a hook found twice runs once. */
@@ -32,8 +29,8 @@ export function preToolHooks(cwd, home = os.homedir()) {
     let s;
     try {
       // The project's settings are the repository's: never blocking on a named pipe (this runs in the service for the
-      // agent loop's guard), never reading a device or a huge file.
-      s = JSON.parse(readTextSafe(f, { maxBytes: SETTINGS_MAX }) ?? '');
+      // agent loop's guard), never reading a device or a huge file (readRepoFile).
+      s = JSON.parse(readRepoFile(f) ?? '');
     } catch {
       continue;
     }

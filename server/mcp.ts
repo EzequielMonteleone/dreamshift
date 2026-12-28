@@ -12,14 +12,13 @@ import { isMultiplayer, type Person } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { kitHome, listConnectors, type KitPerson } from './kit.ts';
 import { kitBin } from './kitcmd.ts';
-import { isInside, readTextSafe } from './safefile.ts';
+import { isInside, readRepoFile } from './safefile.ts';
 
 const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
 const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 /** A folder's settings and .mcp.json are the repository's: read without blocking (a named pipe would hang the service)
- *  and only up to this size (a link to a device or a huge file is no settings file). */
-const FOLDER_FILE_MAX = 1024 * 1024;
-const folderJson = (file: string): unknown => JSON.parse(readTextSafe(file, { maxBytes: FOLDER_FILE_MAX }) ?? '');
+ *  and none bigger than a settings file can be (readRepoFile). */
+const folderJson = (file: string): unknown => JSON.parse(readRepoFile(file) ?? '');
 
 type McpjsonApproval = { enabledMcpjsonServers?: string[]; disabledMcpjsonServers?: string[]; enableAllProjectMcpServers?: boolean };
 type ProjectEntry = McpjsonApproval & { mcpServers?: Record<string, McpServerConfig>; hasTrustDialogAccepted?: boolean };

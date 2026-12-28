@@ -693,6 +693,16 @@ test('instructions and hooks: a repo\'s named pipe or link to a device never blo
   assert.deepEqual(out.hooks, [path.join(repo, '.taskdesk', 'settings.json')]);
 });
 
+test('instructions: of a huge CLAUDE.md its start arrives, cut with the note', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'hugehome-'));
+  const repo = path.join(home, 'Source', 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'CLAUDE.md'), `HUGE RULE ${'z'.repeat(2 * 1024 * 1024)}`);
+  const text = loopInstructions(repo, home);
+  assert.match(text, /HUGE RULE z/);
+  assert.match(text, /cut after \d+ of \d+ characters\. Read .*CLAUDE\.md/);
+});
+
 test('instructions: a project\'s .claude/CLAUDE.md loads, as in Claude Code, with its imports relative to it', () => {
   const home = fs.mkdtempSync(path.join(dir, 'dot-home-'));
   const repo = path.join(home, 'repo');
@@ -863,6 +873,16 @@ test('Read, Write and Edit keep Node\'s words for a missing file and a folder, f
   fs.symlinkSync(path.join(at, 'target.txt'), path.join(at, 'dangling'));
   await call('Write', 'dangling', { content: 'made' });
   assert.equal(fs.readFileSync(path.join(at, 'target.txt'), 'utf8'), 'made');
+});
+
+test('Read and Edit refuse a file too big to hold in the service and say how to read a part of it', async () => {
+  const big = path.join(dir, 'big.log');
+  fs.writeFileSync(big, 'first line\n');
+  fs.truncateSync(big, 40 * 1024 * 1024); // sparse: no 40 MB written
+  for (const tool of ['Read', 'Edit'])
+    await assert.rejects(runBuiltin(tool, { file_path: big, offset: 1, limit: 1, old_string: 'first', new_string: 'x' }, { cwd: dir }), /big\.log is 40 MB: Read and Edit take files up to 32 MB\. Read a part of it with Bash/);
+  assert.equal(fs.readFileSync(big).subarray(0, 5).toString(), 'first', 'Edit left it as it was');
+  fs.rmSync(big);
 });
 
 test('a long command reports the whole omitted count in the text sent to the model', async () => {

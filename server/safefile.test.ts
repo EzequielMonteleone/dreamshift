@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { openSafe, readSafe, readTextSafe } from './safefile.ts';
+import { openSafe, readRepoFile, readSafe, readTextHead, readTextSafe, REPO_FILE_MAX } from './safefile.ts';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'safefile-')));
 
@@ -75,4 +75,27 @@ test('openSafe gives the real path of what it opened and closes nothing it retur
   assert.equal(o.size, 3);
   assert.equal(fs.readFileSync(o.fd, 'utf8'), 'abc');
   fs.closeSync(o.fd);
+});
+
+test('readTextHead: the start of a big file, without a character its end cuts through', () => {
+  const root = tmp();
+  const f = path.join(root, 'CLAUDE.md');
+  fs.writeFileSync(f, 'ab€cd'); // € is 3 bytes: a cut after 4 bytes goes through it
+  assert.equal(readTextHead(f, 4), 'ab');
+  assert.equal(readTextHead(f, 100), 'ab€cd');
+  assert.equal(readTextHead(path.join(root, 'missing'), 4), null);
+});
+
+test('readRepoFile: a settings file over REPO_FILE_MAX is left out with one log line per file', (t) => {
+  const root = tmp();
+  const f = path.join(root, 'settings.json');
+  fs.writeFileSync(f, '{}');
+  fs.truncateSync(f, REPO_FILE_MAX + 1);
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.equal(readRepoFile(f), null);
+  assert.equal(readRepoFile(f), null);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /settings\.json is left out/);
+  fs.truncateSync(f, 2);
+  assert.equal(readRepoFile(f), '{}');
 });
