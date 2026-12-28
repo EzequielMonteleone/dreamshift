@@ -1030,6 +1030,7 @@ class MainActivity : ComponentActivity() {
         val modelsLoaded by store.modelsLoaded.collectAsStateWithLifecycle()
         NewTaskScreen(
             folders, places, models, providers, favorites, store::toggleFavorite, sending, error, offline, voiceOn, shared,
+            lastPlace = remember { store.lastPlace() },
             incognitoOn = incognitoOn,
             developer = developer,
             onBack = onBack,

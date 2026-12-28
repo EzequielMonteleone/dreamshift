@@ -65,6 +65,7 @@ import dev.taskdesk.mobile.ModelOptions
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.Project
 import dev.taskdesk.mobile.RepeatSchedule
+import dev.taskdesk.mobile.NewTaskRules
 import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Folder
 import dev.taskdesk.mobile.api.Model
@@ -92,6 +93,8 @@ fun NewTaskScreen(
     offline: Boolean,
     voiceOn: Boolean,
     shared: Store.Shared?,
+    /** The place of the last chat started here (Store.lastPlace, web `last-place`): New chat opens on it. */
+    lastPlace: String? = null,
     incognitoOn: Boolean = false,
     /** Developer (Settings › Optional features, PersonalPrefs.developer): off, no Folder, Runs on or Model here; the task
      *  starts with the Automatic folder, the default place and the default model (web NewSession `developer`). */
@@ -164,10 +167,10 @@ fun NewTaskScreen(
     // Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     var incognito by rememberSaveable { mutableStateOf(false) }
     val isIncognito = incognito && incognitoOn
-    // A draft's place while it still exists (web NewSession); else the default place.
-    LaunchedEffect(places) { if (place == null || (places.isNotEmpty() && places.none { it.id == place })) place = (places.firstOrNull { it.default } ?: places.firstOrNull())?.id }
+    // The draft's place, else the last chat's, else the default (NewTaskRules.place, web/draftplace.cases.json).
+    LaunchedEffect(places) { place = NewTaskRules.place(place, lastPlace, places.map { it.id to it.default }) }
     // Back keeps the folder and computer picked here with the draft (iPhone WaitingDraft.back); incognito keeps none.
-    val leave = { onBack(prompt, files, cwd.takeIf { !isIncognito && it != NewTask.AUTO }, place.takeIf { !isIncognito }) }
+    val leave = { onBack(prompt, files, cwd.takeIf { !isIncognito }, place.takeIf { !isIncognito }) }
     androidx.activity.compose.BackHandler { leave() }
     var hire by rememberSaveable { mutableStateOf(false) }
     if (hire && hireApi != null) HireBot(hireApi, bots, prompt, { hire = false }) { hire = false; onOpenTask(it) }

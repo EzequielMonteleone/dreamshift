@@ -79,14 +79,16 @@ export const saveDraft = (text = '', project: string | null = null, folder?: str
   write('new-draft:repeat', text && repeat && repeat.kind !== 'off' ? JSON.stringify(repeat) : null);
 };
 
-// Choose once, on opening. A late failure never changes the text, selection or project under the cursor.
-/** Where a New chat runs: the draft's place (else the last task's) while it still exists; while the list loads, the
- *  draft's own; else the default place (iPhone NewTaskView, Android NewTaskScreen do the same). */
-export function draftPlace(picked: string | null | undefined, last: string | null, places: { id: string; default?: boolean }[] | null | undefined): string {
-  const found = places?.find((p) => p.id === (picked ?? last));
-  return found?.id ?? (places?.length ? undefined : picked) ?? places?.find((p) => p.default)?.id ?? 'mac';
+/** Where a New chat runs: the draft's place, else the last chat's, while it is in the list; while the list is not
+ *  loaded (or empty) the draft's own; else the default place, else the first. `null`: none (the caller's default).
+ *  One rule on every app: web/draftplace.cases.json (iPhone DraftPlace.pick, Android NewTaskRules.place). */
+export function draftPlace(picked: string | null | undefined, last: string | null | undefined, places: { id: string; default?: boolean }[] | null | undefined): string | null {
+  if (!places?.length) return picked ?? null;
+  const found = places.find((p) => p.id === (picked ?? last));
+  return found?.id ?? places.find((p) => p.default)?.id ?? places[0].id;
 }
 
+// Choose once, on opening. A late failure never changes the text, selection or project under the cursor.
 export function openDraft(waiting: Draft[], project: string | null = null): Draft {
   const text = read('new-draft');
   if (text) {

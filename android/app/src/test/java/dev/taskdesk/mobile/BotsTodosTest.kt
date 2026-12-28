@@ -8,6 +8,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** The Bot sheet (BotRules), New task (NewTaskRules) and To-dos › Done (TodoRules.done). */
 class BotsTodosTest {
@@ -94,6 +100,21 @@ class BotsTodosTest {
         assertEquals(Store.Shared("Check the totals twice", emptyList(), "Offline", "reports", "/srv/reports", "office"),
             NewTaskRules.back(took, "Check the totals twice", emptyList(), "/srv/reports", "office"))
         assertNull(NewTaskRules.back(took, "  ", emptyList(), "/srv/reports", "office"))
+    }
+
+    /** Where a New chat runs: every case of web/draftplace.cases.json (the test resources include web/), the cases
+     *  web/newdraft.test.ts and the iPhone's NewTaskDraftsTests run too. */
+    @Test fun draftPlaceCases() {
+        fun list(e: kotlinx.serialization.json.JsonElement) = e.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content to (it.jsonObject["default"]?.jsonPrimitive?.booleanOrNull == true) }
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("draftplace.cases.json")!!.readText()).jsonObject
+        val cases = file["cases"]!!.jsonArray
+        assertTrue(cases.size > 5)
+        for (c in cases.map { it.jsonObject }) {
+            // Absent: the file's list; null: not loaded (the phone's empty list).
+            val places = when (val p = c["places"]) { null -> list(file["places"]!!); is kotlinx.serialization.json.JsonNull -> emptyList(); else -> list(p) }
+            assertEquals(c["name"]!!.jsonPrimitive.content, c["want"]?.jsonPrimitive?.contentOrNull,
+                NewTaskRules.place(c["picked"]?.jsonPrimitive?.contentOrNull, c["last"]?.jsonPrimitive?.contentOrNull, places))
+        }
     }
 
     /** #1106: the chat of a new task reads before its create reached the server; that 404 is no error line. */

@@ -38,3 +38,17 @@ struct WaitingDraft: Equatable {
         back(text: files.compose(words), folder: folder, place: place, newId: newId)
     }
 }
+
+/// Where a New chat runs: the draft's place, else the last chat's, while it is in the list; while the list is not loaded
+/// (or empty) the draft's own; else the default place, else the first. nil: none (the server's default). One rule on
+/// every app: web/draftplace.cases.json (web/newdraft.ts draftPlace, Android NewTaskRules.place). Pure, tested.
+enum DraftPlace {
+    /// The place of the last chat started here (web: `last-place`), written on Start.
+    static let lastKey = "lastPlace"
+
+    static func pick(_ picked: String?, last: String?, places: [(id: String, isDefault: Bool)]) -> String? {
+        if places.isEmpty { return picked }
+        if let want = picked ?? last, places.contains(where: { $0.id == want }) { return want }
+        return places.first { $0.isDefault }?.id ?? places[0].id
+    }
+}

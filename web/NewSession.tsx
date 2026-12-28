@@ -237,7 +237,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   // A draft's chosen place takes precedence while the list loads. Without a pick, use the last task's place if it still exists.
   const [place, setPlace] = useState(draft.place);
   const [lastPlace] = useState(() => read('last-place'));
-  const placeId = draftPlace(place, lastPlace, places);
+  const placeId = draftPlace(place, lastPlace, places) ?? 'mac';
   // From the caps App already loaded (no pop-in when the screen opens); /api/setup below confirms it.
   const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);

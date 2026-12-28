@@ -37,4 +37,32 @@ final class NewTaskDraftsTests: XCTestCase {
         XCTAssertEqual(again.open(into: next, api: nil), "Plan the trip")
         XCTAssertEqual(next.ready.compactMap(\.path), ["/u/map.png", "/u/notes.txt"])
     }
+
+    /// Where a New chat runs: every case of web/draftplace.cases.json (web/newdraft.test.ts and Android run them too).
+    func testDraftPlaceCases() throws {
+        struct P: Decodable { var id: String; var `default`: Bool? }
+        struct C: Decodable {
+            var name: String, picked: String?, last: String?, want: String?
+            /// nil: the key is absent (the file's list); .some(nil): null (not loaded).
+            var places: [P]??
+            enum K: String, CodingKey { case name, picked, last, places, want }
+            init(from d: Decoder) throws {
+                let c = try d.container(keyedBy: K.self)
+                name = try c.decode(String.self, forKey: .name)
+                picked = try c.decodeIfPresent(String.self, forKey: .picked)
+                last = try c.decodeIfPresent(String.self, forKey: .last)
+                want = try c.decodeIfPresent(String.self, forKey: .want)
+                places = c.contains(.places) ? .some(try c.decodeIfPresent([P].self, forKey: .places)) : nil
+            }
+        }
+        struct F: Decodable { var places: [P]; var cases: [C] }
+        let url = try XCTUnwrap(Bundle(for: NewTaskDraftsTests.self).url(forResource: "draftplace.cases", withExtension: "json"))
+        let f = try JSONDecoder().decode(F.self, from: Data(contentsOf: url))
+        XCTAssertGreaterThan(f.cases.count, 5)
+        for c in f.cases {
+            // Absent: the file's list; null: not loaded (the phone's empty list).
+            let list = (c.places ?? f.places) ?? []
+            XCTAssertEqual(DraftPlace.pick(c.picked, last: c.last, places: list.map { ($0.id, $0.default == true) }), c.want, c.name)
+        }
+    }
 }

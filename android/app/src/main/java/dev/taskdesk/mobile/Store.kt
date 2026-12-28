@@ -2665,6 +2665,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The waiting draft the open New task took (`loadNewTask`): it waits again when New task closes without Start. */
     private var took: Shared? = null
 
+    /** The place of the last chat started here (NewTaskRules.place's `last`). */
+    fun lastPlace(): String? = prefs.getString(LAST_PLACE, null)
     /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, with the text and
      *  files the box holds now (iPhone WaitingDraft.back, #3123). A cleared box drops it. The same text keeps its task id
      *  through `keptIds` (#984). The folder and computer picked then stay with it. */
@@ -2804,6 +2806,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         if ((prompt.isBlank() && voice == null && files.isEmpty()) || (cwd.isBlank() && !incognito)) return
         val project = projectId?.takeIf { !incognito }
+        // The next New chat opens on this place (web `last-place`); incognito leaves no trace.
+        if (!incognito && !place.isNullOrBlank()) prefs.edit().putString(LAST_PLACE, place).apply()
         // Started: a start that fails adds its own draft to `waitingDrafts`, the one New task took does not come back.
         took = null
         if (voice != null) { newVoiceTask(prompt, files, voice, VoiceOutbox.NewTask(cwd, place, provider, model, project, incognito, traits), done); return }
@@ -2991,6 +2995,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        private const val LAST_PLACE = "lastPlace"
         /** The phone listener's limit for one upload (server/mobile.ts UPLOAD_LIMIT). */
         const val MAX_UPLOAD = 50 * 1024 * 1024
         private val PRETTY = kotlinx.serialization.json.Json { prettyPrint = true }

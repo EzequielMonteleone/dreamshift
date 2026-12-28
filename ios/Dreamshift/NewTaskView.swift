@@ -379,9 +379,9 @@ struct NewTaskView: View {
                     folders = try await api.folders()
                 } catch { self.error = error.localizedDescription }
                 await store.loadPlaces()
-                // A draft's place while it still exists (web NewSession); else the default place. An empty list (places
-                // did not load) keeps the draft's place, as on the web and Android.
-                if place.isEmpty || (!store.places.isEmpty && !store.places.contains(where: { $0.id == place })) { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
+                // The draft's place, else the last chat's, else the default (DraftPlace, web/draftplace.cases.json).
+                place = DraftPlace.pick(place.isEmpty ? nil : place, last: UserDefaults.standard.string(forKey: DraftPlace.lastKey),
+                                        places: store.places.map { ($0.id, $0.default) }) ?? ""
             }
         }
     }
@@ -504,6 +504,8 @@ struct NewTaskView: View {
         // The place stays the default one (`place` starts there; its row shows only with Developer).
         let cwd = dev ? self.cwd : "auto", place = self.place, incognito = self.incognito
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
+        // The next New chat opens on this place (web: `last-place`); incognito leaves no trace.
+        if !incognito && !place.isEmpty { UserDefaults.standard.set(place, forKey: DraftPlace.lastKey) }
         let files = self.files
         let pick = incognito || !dev ? nil : model, picks = incognito || !dev ? [:] : traits
         let projectId = incognito ? nil : activeProject?.id
