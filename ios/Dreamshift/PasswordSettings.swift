@@ -177,11 +177,11 @@ struct OwnVaultsSection: View {
     var body: some View {
         Section {
             if let page = s.page {
-                if page.loginVaults.isEmpty { Text(tr("No vault yet")).foregroundStyle(.secondary) }
-                ForEach(page.loginVaults) { v in
+                if page.vaults.isEmpty { Text(tr("No vault yet")).foregroundStyle(.secondary) }
+                ForEach(page.vaults) { v in
                     NavigationLink { PwVaultView(s: s, slug: v.slug) } label: { vaultRow(v) }
                 }
-                if !page.loginVaults.isEmpty {
+                if !page.vaults.isEmpty {
                     if s.unlocked {
                         Button(tr("Lock")) { s.lock() }
                     } else {
@@ -213,7 +213,9 @@ struct OwnVaultsSection: View {
         return HStack(spacing: 4) {
             IconColWho(name: v.name, sub: v.from?.error, bad: true)
             HStack(spacing: 0) {
-                NumCell(n: count("login"), symbol: "key", tip: plural("1 login", "{n} logins", count("login")), width: 30)
+                // A vault with only keys for programs shows how many, never as an empty one.
+                if v.onlyKeys { NumCell(n: v.secrets ?? 0, symbol: "key", tip: plural("1 key or connector sign-in", "{n} keys or connector sign-ins", v.secrets ?? 0), width: 30) }
+                else { NumCell(n: count("login"), symbol: "key", tip: plural("1 login", "{n} logins", count("login")), width: 30) }
                 NumCell(n: count("card"), symbol: "creditcard", tip: plural("1 card", "{n} cards", count("card")), width: 28)
                 NumCell(n: count("passkey"), symbol: "person.badge.key", tip: plural("1 passkey", "{n} passkeys", count("passkey")), width: 28)
                 NumCell(n: count("note"), symbol: "note.text", tip: plural("1 note", "{n} notes", count("note")), width: 28)

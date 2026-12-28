@@ -60,7 +60,10 @@ data class PwVault(
     val createdAt: Double = 0.0,
     val publicKey: String = "",
     val keep: Sealed? = null,
-)
+) {
+    /** Holds only keys for programs: the list shows their number in place of the logins. */
+    val onlyKeys get() = secrets > 0 && logins == 0 && cards == 0 && passkeys == 0 && notes == 0
+}
 
 @Serializable data class PwList(val available: Boolean = false, val person: String = "", val phone: String? = null, val vaults: List<PwVault> = emptyList())
 
@@ -385,10 +388,6 @@ object Passwords {
         }
         return PwList(available = true, person = page.person, vaults = vaults) to items
     }
-
-    /** The vaults of website logins: one that holds only keys for programs belongs to the Keys page (web PasswordVaults.tsx
-     *  loginVaults). The list keeps all of them: approvals open those vaults too. */
-    fun loginVaults(all: List<PwVault>): List<PwVault> = all.filter { !(it.secrets > 0 && it.logins == 0 && it.cards == 0 && it.notes == 0 && it.passkeys == 0) }
 
     /** The archived items of each vault (the web's Archive (n)), sorted like the items. */
     fun archivedOf(page: PwPage): Map<String, List<PwItem>> = page.vaults.associate { v ->

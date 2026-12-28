@@ -37,15 +37,10 @@ struct PwVault: Codable, Identifiable {
     /// Keys and connector sign-ins in it (kind `secret`): only their number reaches the phone.
     var secrets: Int? = nil
     var id: String { slug }
-    /// Holds only keys for programs: it belongs to the Keys page (web PasswordVaults.tsx loginVaults).
+    /// Holds only keys for programs: the list shows their number in place of the logins.
     var onlyKeys: Bool { (secrets ?? 0) > 0 && !items.contains { !$0.archived } }
 }
-struct PwPage: Codable {
-    var person: String
-    var vaults: [PwVault]
-    /// The vaults of website logins, as Settings lists them. `vaults` keeps all of them: approvals open those too.
-    var loginVaults: [PwVault] { vaults.filter { !$0.onlyKeys } }
-}
+struct PwPage: Codable { var person: String; var vaults: [PwVault] }
 
 enum PwCrypto {
     enum Failure: LocalizedError {

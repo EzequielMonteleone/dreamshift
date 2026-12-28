@@ -163,7 +163,7 @@ class PasswordsTest {
     }
 
     @Test
-    fun aVaultOfKeysIsNotListedAsAnEmptyVault() {
+    fun aVaultOfKeysSaysSoInsteadOfLookingEmpty() {
         // GET /api/vault/passwords leaves the keys out of `items` and says how many there are.
         val page = json.decodeFromString(PwPage.serializer(), """{"person":"p","vaults":[
             {"slug":"keys","name":"Keys","secrets":2,"items":[]},
@@ -172,9 +172,9 @@ class PasswordsTest {
             {"slug":"empty","name":"Empty","secrets":0,"items":[]},
             {"slug":"before","name":"From a server that does not say","items":[]}]}""")
         val (list, _) = Passwords.parse(page, null)
-        assertEquals(listOf("mixed", "empty", "before"), Passwords.loginVaults(list.vaults).map { it.slug })
-        // Approvals still find every vault.
-        assertEquals(listOf("keys", "mixed", "old", "empty", "before"), list.vaults.map { it.slug })
+        // Every vault stays listed: its page is where the phone lowers the level of a vault that asks you.
+        assertEquals(listOf(2, 1, 1, 0, 0), list.vaults.map { it.secrets })
+        assertEquals(listOf("keys", "old"), list.vaults.filter { it.onlyKeys }.map { it.slug })
     }
 
     @Test

@@ -30,8 +30,8 @@ final class PasswordVaultTests: XCTestCase {
         XCTAssertEqual(try PwCrypto.open(s, key: key, person: c.person, vault: c.vault, item: c.item, field: "password"), "new-secret")
     }
 
-    /// GET /api/vault/passwords leaves the keys out of `items` and says how many there are: such a vault is not listed as an empty one.
-    func testAVaultOfKeysIsNotListedAsAnEmptyVault() throws {
+    /// GET /api/vault/passwords leaves the keys out of `items` and says how many there are: such a vault says so instead of looking empty.
+    func testAVaultOfKeysSaysSoInsteadOfLookingEmpty() throws {
         let login = { (id: String, archived: Bool) in #"{"id":"\#(id)","kind":"login","title":"x","urls":[],"hosts":[],"updatedAt":0,"archived":\#(archived),"fields":{}}"# }
         let page = try JSONDecoder().decode(PwPage.self, from: Data(#"""
         {"person":"p","vaults":[
@@ -41,8 +41,8 @@ final class PasswordVaultTests: XCTestCase {
           {"slug":"empty","name":"Empty","level":"free","publicKey":"","secrets":0,"items":[]},
           {"slug":"before","name":"From a server that does not say","level":"free","publicKey":"","items":[]}]}
         """#.utf8))
-        XCTAssertEqual(page.loginVaults.map(\.slug), ["mixed", "empty", "before"])
-        XCTAssertEqual(page.vaults.count, 5) // approvals still find every vault
+        XCTAssertEqual(page.vaults.map { $0.secrets ?? 0 }, [2, 1, 1, 0, 0])
+        XCTAssertEqual(page.vaults.filter(\.onlyKeys).map(\.slug), ["keys", "old"])
     }
 
     /// A login saved from Safari or an app (the AutoFill extension's SaveView): sealed here to the vault, opened with its key.
