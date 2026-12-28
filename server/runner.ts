@@ -43,7 +43,7 @@ export { toolStats };
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { autoOf, markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
-import { clampEffort, earlyCheckDue, earlyPrompt, earlySystem, failSafePick, judgeModel, parseEarly, pickFromAnswers, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, stepUpEffort, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
+import { ASKED_UP, clampEffort, earlyCheckDue, earlyPrompt, earlySystem, failSafePick, judgeModel, parseEarly, pickFromAnswers, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, stepUpEffort, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
 import type { RouteMode, RoutePick } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
@@ -2295,13 +2295,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     ...(by === 'person' ? { autoTurns: 0 } : {}),
   });
   const fromPerson = by === 'person' && !redelivered;
-  // Automatic (modelroute.ts): the start pick (subscription and model) before the first turn; "use opus" moves up.
+  // Automatic (modelroute.ts): the start pick (subscription and model) before the first turn; a person's message that
+  // asks for the strong model moves a task on the fast one up (routeWish).
   if (task.route && subscriptionOf(getProvider(task.provider), task.owner ?? null)) {
     if (task.route.pick === 'pending') await routeStart(task.id, text);
-    else if (fromPerson) {
-      const why = upgradeReason(task.route, { personText: text });
-      if (why) await routeUp(task.id, why);
-    }
+    else if (fromPerson && !explain && !run.commandOnly) await routeWish(task.id, text, evIds);
     const routed = getTask(task.id);
     if (routed) task = { ...task, provider: routed.provider, model: routed.model, route: routed.route ?? null };
   }
@@ -7123,6 +7121,17 @@ async function routeUp(taskId: string, why: string): Promise<boolean> {
   activity(taskId, 'provider', upText(p.name, model, why, effort));
   logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', effort, provider: p.id, mode, reason: why, title: t.title });
   return true;
+}
+
+/** A person's message to a routed task on the fast model: the early check's small call reads it (with the conversation
+ *  before it) and the task moves up when the person asks for the strong model, in any language, without a word list
+ *  (#8193). Only the wish moves it up here; whether the task is bigger than it looked stays the early check's one look
+ *  after EARLY_CHECK_TURN turns (routeTurnDone). No answer in time: it stays on the fast model. */
+async function routeWish(taskId: string, text: string, evIds: string[]) {
+  const t = getTask(taskId);
+  if (t?.route?.pick !== 'sonnet' || !text.trim()) return;
+  const answer = await within(askSmall(earlySystem, earlyPrompt(t, transcript(taskId, 14000, 0, new Set(evIds)), text), t), ROUTE_TIMEOUT_MS).catch(() => '');
+  if (parseEarly(answer).asked) await routeUp(taskId, ASKED_UP);
 }
 
 /** This task's own Automatic mode (the reply box's model picker), from its next turn. Quality on a task that runs on
