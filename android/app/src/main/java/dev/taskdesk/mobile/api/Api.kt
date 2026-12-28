@@ -30,6 +30,9 @@ class ApiException(val code: Int, message: String, val body: String? = null, val
  * plain HTTP to the Dreamshift network's node on the phone (WireGuard encrypts the rest), the pairing token as a bearer token.
  */
 class Api(private val pairing: Pairing) {
+    /** The text of the last answer of this Api that was held for the chat owner's OK (Held.kt), else null. */
+    @Volatile var held: String? = null
+        private set
     /** The demo pairing ("Try the demo"): every call is answered by Demo.handle on the phone. */
     val demo: Boolean get() = pairing.isDemo
 
@@ -183,7 +186,11 @@ class Api(private val pairing: Pairing) {
                         if (res.header(IDEMPOTENT_HEADER) == "1") SendKeys.serverDedups = true
                         dev.taskdesk.mobile.RestartNotice.noteHeader(res.header(dev.taskdesk.mobile.RestartNotice.HEADER))
                         if (sendKey != null) SendKeys.answered(method, path, keyBody)
-                        return@withContext res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                        val text = res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                        // Held for the owner's OK (a teammate's action in a shared chat, Held.kt): its text shows instead
+                        // of the caller's "Sent", for every action in one place.
+                        if (!read) dev.taskdesk.mobile.Held.text(text)?.let { held = it; dev.taskdesk.mobile.Held.note(it) }
+                        return@withContext text
                     }
                 } catch (e: MeshNode.StartException) {
                     ErrorLog.add("$where: the Dreamshift network did not start (${e.message})")

@@ -121,7 +121,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var chatLoadGen = 0
     val sending = MutableStateFlow(false)
     /** The note after a decision (the iPhone's toast): what happened, Undo where the action has one, Next task. */
-    val toast = MutableStateFlow<Toast?>(null)
+    val toast = MutableStateFlow<Toast?>(null).also { t ->
+        // An action the chat's owner has to allow first (a teammate's answer, next step, Resume, side chat, …): the
+        // server's text, from every answer (Api, Held.kt), the same on the web and the iPhone.
+        viewModelScope.launch { Held.notices.collect { t.value = Toast(it) } }
+    }
     val folders = MutableStateFlow<List<Folder>>(emptyList())
     val places = MutableStateFlow<List<Place>>(emptyList())
     /** The Dreamshift did not answer the last read: the app shows what it has and sends nothing (view only, like the iPhone). */
@@ -1616,9 +1620,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     suspend fun quickAnswer(t: TaskItem, text: String, askId: String): String? {
         val p = pairing.value ?: return tr("Offline")
         return try {
-            Api(p).reply(t.id, text, mode = "continue", askId = askId)
+            val api = Api(p)
+            api.reply(t.id, text, mode = "continue", askId = askId)
             laterHeadsUp()
-            toast.value = Toast(tr("Sent to {title}.", "title" to t.title))
+            // Held for the owner's OK: its text shows as the toast (Held) instead.
+            if (api.held == null) toast.value = Toast(tr("Sent to {title}.", "title" to t.title))
             refresh()
             null
         } catch (e: Exception) {
@@ -1985,13 +1991,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun nextNeedsYou(after: String?): String? =
         TeamRule.filter(tasks.value, whoNow, viewer).filter { it.id != after && ViewRule.viewOf(it) == View.INPUT && ViewRule.needsYou(it) }.minByOrNull { it.updatedAt }?.id
 
-    /** Runs one call for the task and reads the task again. false: it failed (the error shows). */
+    /** Runs one call for the task and reads the task again. false: it failed (the error shows), or it waits for the
+     *  chat owner's OK (Held: its text shows as the toast, not the caller's "Sent"). */
     private suspend fun call(block: suspend (Api) -> Unit): Boolean {
         val p = pairing.value ?: return false
+        val api = Api(p)
         return try {
-            block(Api(p))
+            block(api)
             refreshNow()
-            true
+            api.held == null
         } catch (e: ApiException) {
             error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
             false
@@ -2524,6 +2532,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             var created: TaskItem? = null
             val ok = call { api ->
                 val result = if (eventId == null) api.action(id, "side") else api.action(id, "fork", mapOf("eventId" to eventId))
+                // Held for the owner's OK: no chat to open yet (its text shows as the toast).
+                if (api.held != null) return@call
                 val opened = dev.taskdesk.mobile.api.json.decodeFromString<ChatHistory.Opened>(result)
                 next = opened
                 created = runCatching { api.task(opened.newTaskId) }.getOrNull()

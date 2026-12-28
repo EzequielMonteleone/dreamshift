@@ -4378,6 +4378,7 @@ private extension TaskChat {
                 } else {
                     store.show(tr("Opened a side chat"), undo: { Task { if await st.run(made, "archive"), current == st.pairing, st.shownChat == made { open(from) } } }, reopen: nil)
                 }
+            } catch is Held.Waits {
             } catch { self.error = error.localizedDescription }
         }
     }
