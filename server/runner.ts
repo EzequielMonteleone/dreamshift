@@ -8419,8 +8419,8 @@ export function recover() {
       idleIds.push(t.id);
       continue;
     }
-    const checkCards = t.busy || t.status === 'working' || t.pending === 'ask';
-    const { undecided, pendingVoice } = scanTaskRecovery(t.id, checkCards, t.owner);
+    // A chat in a turn, in Working or waiting on a card (needsSyncRecovery): its cards are checked.
+    const { undecided, pendingVoice } = scanTaskRecovery(t.id, true, t.owner);
     for (const row of undecided) openUndecided(t.id, row);
     if (pendingVoice.length) voiced.set(t.id, pendingVoice);
   }

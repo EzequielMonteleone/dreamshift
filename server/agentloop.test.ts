@@ -672,6 +672,27 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
 });
 
+test('instructions and hooks: a repo\'s named pipe or link to a device never blocks or fills the service', { skip: process.platform === 'win32' }, () => {
+  const home = fs.mkdtempSync(path.join(dir, 'pipehome-'));
+  const repo = path.join(home, 'Source', 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude'));
+  fs.mkdirSync(path.join(repo, '.taskdesk'));
+  assert.equal(spawnSync('mkfifo', [path.join(repo, 'CLAUDE.md'), path.join(repo, '.claude', 'settings.json')]).status, 0);
+  fs.symlinkSync('/dev/zero', path.join(repo, 'AGENTS.md'));
+  fs.symlinkSync('/dev/zero', path.join(repo, '.claude', 'settings.local.json'));
+  fs.writeFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'REAL RULE');
+  fs.writeFileSync(path.join(repo, '.taskdesk', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ command: 'true' }] }] } }));
+  // In a child: a read that blocks would hang this process for good, one of /dev/zero would fill its memory.
+  const code = `const { loopInstructions } = await import(${JSON.stringify(path.resolve('server/loopturn.ts'))}); const { preToolHooks } = await import(${JSON.stringify(path.resolve('kit/lib/pretool.mjs'))}); const [repo, home] = process.argv.slice(1); console.log(JSON.stringify({ text: loopInstructions(repo, home), hooks: preToolHooks(repo, home).map((h) => h.source) }));`;
+  const r = spawnSync(process.execPath, ['--import', './server/testenv.ts', '--input-type=module', '-e', code, repo, home], { encoding: 'utf8', timeout: 10_000 });
+  assert.equal(r.signal, null, 'loopInstructions and preToolHooks came back');
+  const out = JSON.parse(r.stdout) as { text: string; hooks: string[] };
+  assert.match(out.text, /REAL RULE/);
+  assert.ok(!out.text.includes('repo/CLAUDE.md') && !out.text.includes('AGENTS.md'), 'the pipe and the device are left out');
+  assert.deepEqual(out.hooks, [path.join(repo, '.taskdesk', 'settings.json')]);
+});
+
 test('instructions: a project\'s .claude/CLAUDE.md loads, as in Claude Code, with its imports relative to it', () => {
   const home = fs.mkdtempSync(path.join(dir, 'dot-home-'));
   const repo = path.join(home, 'repo');

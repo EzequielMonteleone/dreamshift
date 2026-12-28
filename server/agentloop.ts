@@ -671,10 +671,14 @@ function openToolFile(file: string, flags: number): number {
     const st = fs.statSync(file, { throwIfNoEntry: false });
     throw st && !st.isFile() && !st.isDirectory() ? special() : e;
   }
-  const st = fs.fstatSync(fd);
-  if (st.isFile() || st.isDirectory()) return fd;
-  fs.closeSync(fd);
-  throw special();
+  try {
+    const st = fs.fstatSync(fd);
+    if (st.isFile() || st.isDirectory()) return fd;
+    throw special();
+  } catch (e) {
+    fs.closeSync(fd);
+    throw e;
+  }
 }
 
 /** The bytes of `file`, opened with openToolFile. */

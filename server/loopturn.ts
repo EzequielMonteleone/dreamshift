@@ -10,6 +10,7 @@ import { dayOf } from '../web/inboxcalendar.ts';
 import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
 import { homeData } from './datahome.ts';
 import { modelfileContext } from './ollamacontext.ts';
+import { readTextSafe } from './safefile.ts';
 
 /** A function name chat completions accept (^[a-zA-Z0-9_-]{1,64}$) for an MCP tool, unique per server and tool. */
 export function loopFunctionName(server: string, tool: string): string {
@@ -120,6 +121,10 @@ Your own tools: Bash (a shell command in the chat's folder; each call is a new s
  *  own, then the project's. Claude Code loads them whole; a small model's window cannot. */
 export const INSTRUCTIONS_MAX = { person: 24_000, project: 48_000 };
 
+/** The largest instructions file the service reads (a few KB is usual; it is cut at INSTRUCTIONS_MAX). A bigger one, such
+ *  as a link to a log or a disk image, is left out rather than read whole into the service. */
+const INSTRUCTIONS_READ_MAX = 1024 * 1024;
+
 /** How many hops of imports Claude Code follows (a file, an import of it, … four deep). */
 const IMPORT_HOPS = 4;
 
@@ -133,12 +138,9 @@ const IMPORT_HOPS = 4;
 function withImports(file: string, home: string, depth = 0, seen = new Set<string>()): string {
   if (seen.has(file)) return '';
   seen.add(file);
-  let text: string;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
+  // The project's files and their imports are the repository's: a named pipe there would hang the service (readTextSafe
+  // never blocks), a link to a device or a huge file would fill its memory. Links to regular files are followed.
+  const text = readTextSafe(file, { maxBytes: INSTRUCTIONS_READ_MAX }) ?? '';
   if (depth >= IMPORT_HOPS) return text;
   const refs = importRefs(text);
   if (!refs.length) return text;

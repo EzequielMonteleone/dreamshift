@@ -12,10 +12,14 @@ import { isMultiplayer, type Person } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { kitHome, listConnectors, type KitPerson } from './kit.ts';
 import { kitBin } from './kitcmd.ts';
-import { isInside } from './safefile.ts';
+import { isInside, readTextSafe } from './safefile.ts';
 
 const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
 const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
+/** A folder's settings and .mcp.json are the repository's: read without blocking (a named pipe would hang the service)
+ *  and only up to this size (a link to a device or a huge file is no settings file). */
+const FOLDER_FILE_MAX = 1024 * 1024;
+const folderJson = (file: string): unknown => JSON.parse(readTextSafe(file, { maxBytes: FOLDER_FILE_MAX }) ?? '');
 
 type McpjsonApproval = { enabledMcpjsonServers?: string[]; disabledMcpjsonServers?: string[]; enableAllProjectMcpServers?: boolean };
 type ProjectEntry = McpjsonApproval & { mcpServers?: Record<string, McpServerConfig>; hasTrustDialogAccepted?: boolean };
@@ -67,7 +71,7 @@ function mcpjsonApproval(cwd: string, j: ClaudeJson): McpjsonApproval {
   for (const f of [USER_SETTINGS, shared, local]) {
     let s: McpjsonApproval;
     try {
-      s = JSON.parse(fs.readFileSync(f, 'utf8')) as McpjsonApproval;
+      s = folderJson(f) as McpjsonApproval;
     } catch {
       continue; // no such settings file, or not JSON
     }
@@ -106,7 +110,7 @@ function folderServers(cwd: string, j: ClaudeJson): Record<string, McpServerConf
   // .mcp.json in the folder or above it; the nearest one wins.
   for (let d = cwd; ; d = path.dirname(d)) {
     try {
-      const file = JSON.parse(fs.readFileSync(path.join(d, '.mcp.json'), 'utf8')) as { mcpServers?: Record<string, McpServerConfig> };
+      const file = folderJson(path.join(d, '.mcp.json')) as { mcpServers?: Record<string, McpServerConfig> };
       for (const [name, s] of Object.entries(file.mcpServers ?? {})) {
         const ok = !approved.disabledMcpjsonServers?.includes(name) && (approved.enableAllProjectMcpServers || approved.enabledMcpjsonServers?.includes(name));
         if (ok && !(name in out)) out[name] = s;
