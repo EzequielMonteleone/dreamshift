@@ -95,8 +95,9 @@ internal fun noteCount(n: Int) = plural("1 note", "{n} notes", n)
 internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> Unit) {
     if (list == null || !list.available) return
     item { Head(tr(dev.taskdesk.mobile.SettingsTree.Passwords.VAULTS)) }
-    if (list.vaults.isEmpty()) item { Foot(tr("No Dreamshift vaults yet. Make one in Settings › Passwords and keys.")) }
-    list.vaults.forEach { v ->
+    val vaults = Passwords.loginVaults(list.vaults)
+    if (vaults.isEmpty()) item { Foot(tr("No Dreamshift vaults yet. Make one in Settings › Passwords and keys.")) }
+    vaults.forEach { v ->
         item(key = "pw-" + v.slug) {
             // A vault's row (web PasswordVaults.tsx VaultList): its name, then its counts, sync and level as icon columns
             // (the words on a long press); the whole row opens it. Text under the name only when it is not on this phone.

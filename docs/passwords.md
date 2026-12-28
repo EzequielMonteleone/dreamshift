@@ -175,7 +175,9 @@ A vault's page on the phone (iPhone and Android alike) has what the web's has: R
 `POST /api/passwords/rename|delete-vault`, which the phone listener allows for the person's own vaults), and the
 vault's Archive (n): archived items with Restore (`/api/vault/passwords/restore`) and Delete for good
 (`/api/vault/passwords/delete` with `archive: false`). Delete vault and Delete for good cannot be undone: each asks
-once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes.
+once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes. A vault that holds only keys
+or connector sign-ins (docs/secrets.md) is not in the vault list, on the web and the phones alike; `delete-vault` refuses
+any vault that still holds some, since no vault page shows them.
 
 Items on the phone are the web's too: Add item makes a Login, a Card or a Note; a card's number, name, expiry, security
 code and billing ZIP are one sealed `card` field (the JSON of `cleanCard`, sealed on the phone; `last4` and `exp` go

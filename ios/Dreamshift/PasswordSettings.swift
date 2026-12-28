@@ -177,11 +177,11 @@ struct OwnVaultsSection: View {
     var body: some View {
         Section {
             if let page = s.page {
-                if page.vaults.isEmpty { Text(tr("No vault yet")).foregroundStyle(.secondary) }
-                ForEach(page.vaults) { v in
+                if page.loginVaults.isEmpty { Text(tr("No vault yet")).foregroundStyle(.secondary) }
+                ForEach(page.loginVaults) { v in
                     NavigationLink { PwVaultView(s: s, slug: v.slug) } label: { vaultRow(v) }
                 }
-                if !page.vaults.isEmpty {
+                if !page.loginVaults.isEmpty {
                     if s.unlocked {
                         Button(tr("Lock")) { s.lock() }
                     } else {
