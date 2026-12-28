@@ -17,8 +17,10 @@ const format = (what, prefix, body, any, whole) => ({
 export const KEY_FORMATS = [
   format('an API key', String.raw`\bsk-ant-`, String.raw`[\w-]`, 1, 30), // Anthropic
   format('an API key', String.raw`\bsk-or-`, String.raw`[\w-]`, 1, 30), // OpenRouter
-  // OpenAI and the many that copy its sk- (DeepSeek, Moonshot, a LiteLLM proxy's 22 characters).
-  format('an API key', String.raw`\bsk-`, String.raw`[\w-]`, 20, 20),
+  // OpenAI and the many that copy its sk- (DeepSeek, Moonshot, a LiteLLM proxy's 22 characters). A real key has a digit
+  // early on, words joined by hyphens in prose ("sk-learn-style-estimators") have none. Not sk-ant- and sk-or-: their
+  // own lengths above count.
+  format('an API key', String.raw`\bsk-(?!ant-|or-)(?=[\w-]{0,40}\d)`, String.raw`[\w-]`, 20, 20),
   format('an API key', String.raw`\bgsk_`, '[A-Za-z0-9]', 20, 20), // Groq
   format('an API key', String.raw`\bxai-`, '[A-Za-z0-9]', 20, 20), // xAI (Grok)
   format('an API key', String.raw`\bhf_`, '[A-Za-z0-9]', 20, 30), // Hugging Face
@@ -28,7 +30,8 @@ export const KEY_FORMATS = [
   format('a GitLab token', String.raw`\bglpat-`, String.raw`[\w-]`, 20, 20),
   format('a Linear key', String.raw`\blin_api_`, '[A-Za-z0-9]', 20, 30),
   format('a HubSpot token', String.raw`\bpat-(?:na|eu)\d-`, String.raw`[\w-]`, 20, 30),
-  format('a Slack token', String.raw`\bxox[abeposr]-`, String.raw`[\w-]`, 1, 10),
+  // A Slack token has digits after its first hyphen (xoxb-1234-…, xoxe-1-…), a word like "xoxo-hugs" has none.
+  format('a Slack token', String.raw`\bxox[abeposr]-(?=\d+-)`, String.raw`[\w-]`, 1, 10),
   format('a Slack token', String.raw`\bxapp-\d-`, String.raw`[\w-]`, 1, 10), // app-level, as Messenger apps ask for it
   { what: 'an AWS key', any: String.raw`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`, whole: String.raw`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b` },
   format('a Google API key', String.raw`\bAIza`, String.raw`[\w-]`, 30, 35),

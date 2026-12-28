@@ -61,6 +61,22 @@ test('a JWT after a hyphen is still a JWT: masked, refused and found', () => {
   assert.equal(keyIn(`abc${jwt}`), null)
 })
 
+test('words that only look like a prefix pass: prose with sk- and xoxo', () => {
+  for (const text of [
+    j('sk-', 'learn-style-estimators-everywhere'),
+    j('see the sk-', 'learn_and_scipy-docs-for-more-info'),
+    j('xoxo', '-hugs-and-kisses-from-all-of-us'),
+    j('xoxb', '-…'),
+  ]) {
+    assert.equal(text.replace(keyPattern('any'), '[hidden]'), text, text)
+    assert.equal(keyIn(text), null, text)
+    assert.equal(secretIn(text), null, text)
+    assert.deepEqual(scanText(text, { config }), [], text)
+  }
+  // A real sk- key has a digit early on: the 22-character LiteLLM key above is still refused.
+  assert.equal(secretIn(j('sk-', 'Ab3_Cd4-Ef5_Gh6-Ij7_Kl')), 'an API key')
+})
+
 test('a key cut short is masked; the checks that refuse or report one let it and placeholders pass', () => {
   for (const cut of [j('sk-ant-', 'oat01-abc'), j('xoxp', '-99-zz'), j('ghp', '_', 'Q'.repeat(24)), j('ya29', '.', 'abcdefghijkl')]) {
     assert.equal(`key ${cut}`.replace(keyPattern('any'), '[hidden]'), 'key [hidden]', cut)
