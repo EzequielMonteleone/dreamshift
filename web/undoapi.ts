@@ -6,7 +6,7 @@
 // entry here. Tested in undoapi.test.ts.
 // The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
-import { recordCant, record, history, pendingWhile, undoNewChat, type UndoStep } from "./undo.ts";
+import { recordCant, record, history, pendingWhile, undoNewChat, type UndoArea, type UndoStep } from "./undo.ts";
 import { t } from "./i18n.ts";
 import type { plainApi } from "./api.ts";
 
@@ -23,6 +23,8 @@ type Entry = {
   skip?: (args: unknown[]) => boolean;
   /** The inverse from the call's arguments and answer; null: this call cannot be taken back (then `why`). */
   inverse?: (api: Calls, args: unknown[], result: unknown) => (() => unknown) | null;
+  /** The data the inverse changes, when a page holds its own copy (undo.ts UndoArea): it reloads after the undo. */
+  area?: UndoArea;
 };
 
 const MESSAGE = () => t("The agent already has it.");
@@ -30,12 +32,6 @@ const SECURITY = () => t("Security settings change only by a new click, never by
 const SECRET = () => t("A key or sign-in went to the server; change it again where you set it.");
 
 const setupBack: Record<string, string> = { done: "undone", undone: "done", skip: "unskip", decline: "unskip" };
-/** Fired after Undo reverts a snippet so SnippetsPage and compose pickers reload. */
-export const SNIPPETS_CHANGED = "taskdesk:snippets";
-const notifySnippets = () => {
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(SNIPPETS_CHANGED));
-};
-
 export const UNDO_TABLE: Record<string, Entry> = {
   // Tasks and the agent. Archive, unarchive and reminders record at the click (App.tsx remember).
   action: {
@@ -141,6 +137,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   // Places and providers
   addPlace: {
     what: () => t("Added a place"),
+    area: "places",
     skip: (a) => Boolean((a[0] as { id?: string } | null)?.id), // With an id it updates a place; Environments.tsx records that step.
     inverse: (api, _a, p) => {
       const id = (p as { id?: string } | null)?.id;
@@ -205,8 +202,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[2] === false ? t("Deleted a password for good") : t("Put a password in the archive")),
     why: () => t("It is deleted for good."),
     inverse: (api, a) => (a[2] === false ? null : () => api.passwordRestoreItem(...([a[0], a[1]] as never[]))),
+    area: "passwords",
   },
-  passwordRestoreItem: { what: () => t("Restored a password"), inverse: (api, a) => () => api.passwordDeleteItem(...([a[0], a[1], true] as never[])) },
+  passwordRestoreItem: { what: () => t("Restored a password"), inverse: (api, a) => () => api.passwordDeleteItem(...([a[0], a[1], true] as never[])), area: "passwords" },
   passwordMove: { what: () => t("Moved a password"), why: () => t("Move it back in Passwords.") },
   passwordImport: { what: () => t("Imported passwords"), why: () => t("Delete them in Passwords.") },
   passwordCopy: { what: () => t("Copied a vault"), why: () => t("Delete the copy in Passwords.") },
@@ -242,6 +240,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
   kitRename: {
     what: () => t("Renamed a connector"),
+    area: "connectors",
     // Back to the old account name: the service is the new name minus its account, the old account what the old name had after it.
     inverse: (api, a, r) => {
       const to = (r as { name?: string } | undefined)?.name;
@@ -286,17 +285,17 @@ export const UNDO_TABLE: Record<string, Entry> = {
     inverse: (api, _a, r) => {
       const res = r as { snippet: { id: string }; before: Record<string, unknown> | null } | undefined;
       if (!res?.snippet) return null;
-      return res.before
-        ? async () => { await api.saveSnippet(...([res.before] as never[])); notifySnippets(); }
-        : async () => { await api.deleteSnippet(...([res.snippet.id] as never[])); notifySnippets(); };
+      return res.before ? () => api.saveSnippet(...([res.before] as never[])) : () => api.deleteSnippet(...([res.snippet.id] as never[]));
     },
+    area: "snippets",
   },
   deleteSnippet: {
     what: () => t("Deleted a snippet"),
     inverse: (api, _a, r) => {
       const s = (r as { snippet?: Record<string, unknown> } | undefined)?.snippet;
-      return s ? async () => { await api.saveSnippet(...([s] as never[])); notifySnippets(); } : null;
+      return s ? () => api.saveSnippet(...([s] as never[])) : null;
     },
+    area: "snippets",
   },
   // Chat
   react: { what: (a) => (a[3] ? t("Reacted to a message") : t("Took back a reaction")), inverse: (api, a) => () => api.react(...([a[0], a[1], a[2], !a[3]] as never[])) },
@@ -412,11 +411,15 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
       let inv: (() => unknown) | null = null;
       let done = false;
       const step: UndoStep | null = e.inverse
-        ? record(what, () => {
-            if (!done) throw new Error(t("It has not finished yet."));
-            if (!inv) throw new Error(why);
-            return inv();
-          })
+        ? record(
+            what,
+            () => {
+              if (!done) throw new Error(t("It has not finished yet."));
+              if (!inv) throw new Error(why);
+              return inv();
+            },
+            e.area,
+          )
         : recordCant(what, why);
       const run = (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
         (r) => {

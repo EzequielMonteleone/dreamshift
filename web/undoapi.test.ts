@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { history, undoLast } from "./undo.ts";
+import { history, onUndone, undoLast } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AT_CLICK, NO_STEP, SNIPPETS_CHANGED, UNDO_TABLE, withUndo } from "./undoapi.ts";
+import { AT_CLICK, NO_STEP, UNDO_TABLE, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
 const raw = {
@@ -138,19 +138,32 @@ test("every change call the web makes has an undo step", () => {
   for (const n of AT_CLICK) assert.ok(!(n in UNDO_TABLE), `${n} is in AT_CLICK and in UNDO_TABLE: it would record twice`);
 });
 
-test("undoing a snippet change tells the Snippets page and picker to reload (#8608)", async () => {
+test("withUndo: an undo step of data a page holds tells that page once it ran (snippets, passwords, places, connectors)", async () => {
   history.clear();
-  let reloads = 0;
-  const target = new EventTarget();
-  target.addEventListener(SNIPPETS_CHANGED, () => reloads++);
-  const was = (globalThis as { window?: unknown }).window;
-  (globalThis as { window?: unknown }).window = target;
+  const seen: string[] = [];
+  const offs = (["snippets", "passwords", "places", "connectors"] as const).map((a) => onUndone(a, () => seen.push(a)));
   try {
-    const snipApi = withUndo({ ...raw, deleteSnippet: async (id: string) => ({ snippet: { id, name: "Thanks", body: "Thank you!" } }), saveSnippet: async (b: { id?: string }) => ({ snippet: b, before: null }) });
-    await snipApi.deleteSnippet("s1");
-    assert.equal((await undoLast()).ok, true);
-    assert.equal(reloads, 1);
+    const pages = withUndo({
+      ...raw,
+      deleteSnippet: async (id: string) => ({ snippet: { id, name: "Thanks", body: "Thank you!" } }),
+      saveSnippet: async (b: { id?: string }) => ({ snippet: b, before: null }),
+      passwordDeleteItem: async (_v: string, _i: string, _archive?: boolean) => ({}),
+      passwordRestoreItem: async (_v: string, _i: string) => ({}),
+      kitRename: async (_n: string, a: string) => ({ name: `linear-${a}` }),
+    });
+    await pages.deleteSnippet("s1");
+    await pages.passwordDeleteItem("v1", "i1", true);
+    await pages.addPlace({ name: "box" });
+    await pages.kitRename("linear", "work");
+    for (let i = 0; i < 4; i++) assert.equal((await undoLast()).ok, true);
+    assert.deepEqual(seen, ["connectors", "places", "passwords", "snippets"]);
+    // A step without an area (the agent stopped) and a step that could not be undone tell nobody.
+    await pages.action("t1", "stop");
+    await pages.setKey();
+    await undoLast();
+    await undoLast();
+    assert.equal(seen.length, 4);
   } finally {
-    (globalThis as { window?: unknown }).window = was;
+    for (const off of offs) off();
   }
 });

@@ -11,9 +11,15 @@ import { clipDots } from '../shared/text/clip.ts';
 
 export const UNDO_MAX = 100;
 
+/** The data an undo step changed, for a page that holds its own copy of it: it reloads once the step was taken back
+ *  (`onUndone`, `useAfterUndo` in web/useAfterUndo.ts). Pages fed by the service's live events need none. */
+export type UndoArea = "snippets" | "passwords" | "places" | "connectors";
+
 export type UndoStep = {
   /** What was done, in the person's words: "Archived “Fix login”". Shown as "Undone: …" or "Can't undo: …". */
   what: string;
+  /** What it changed (UndoArea): the pages that show it reload after its undo ran. */
+  area?: UndoArea;
   /** Takes the action back. A throw (or a rejected promise) shows as "Can't undo: what. <message>". */
   undo?: () => unknown;
   /** Set when the action cannot be taken back: why, in one short sentence. */
@@ -73,10 +79,19 @@ export function quiet<T>(fn: () => T): T {
   }
 }
 
-/** An action that can be taken back. Returns the step (to drop it when the action fails), or null while muted. */
-export function record(what: string, undo: () => unknown): UndoStep | null {
+/** An action that can be taken back. Returns the step (to drop it when the action fails), or null while muted.
+ *  `area`: the data it changes, when a page holds its own copy of it (UndoArea). */
+export function record(what: string, undo: () => unknown, area?: UndoArea): UndoStep | null {
   if (muted) return null;
-  return history.push({ what, undo });
+  return history.push(area ? { what, undo, area } : { what, undo });
+}
+
+const undoneSubs = new Set<(area: UndoArea) => void>();
+/** The one signal after an undo step ran: `fn` runs once a step of `area` was taken back. Returns the unsubscribe. */
+export function onUndone(area: UndoArea, fn: () => void): () => void {
+  const f = (a: UndoArea) => a === area && fn();
+  undoneSubs.add(f);
+  return () => void undoneSubs.delete(f);
 }
 
 /** An action that cannot be taken back: Z says why instead of doing nothing. */
@@ -138,6 +153,7 @@ export async function undoLast(h: History = history): Promise<UndoOutcome> {
   } catch (e) {
     return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: (e as Error).message }) };
   }
+  if (step.area) for (const f of [...undoneSubs]) f(step.area);
   return { ok: true, text: tr("Undone: {what}", { what: step.what }) };
 }
 
