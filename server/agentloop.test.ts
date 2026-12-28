@@ -670,7 +670,10 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.ok(text.indexOf('MY RULE') < text.indexOf('TEAM RULE') && text.indexOf('TEAM RULE') < text.indexOf('REPO RULE'));
   assert.match(text, /cut after \d+ of \d+ characters\. Read .*CLAUDE\.md/);
   assert.ok(!text.includes('SUB RULE')); // the repository's file used the whole budget
-  assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
+  // Its own root: the walk up from a folder without .git stops at the home folder, never at a real one above os.tmpdir().
+  const bare = fs.mkdtempSync(path.join(dir, 'nohome-'));
+  fs.mkdirSync(path.join(bare, 'none'));
+  assert.equal(loopInstructions(path.join(bare, 'none'), bare), '');
 });
 
 test('hooks: the person\'s own settings are read whole past the repo limit; a settings file that cannot be used leaves a log line', (t) => {
@@ -894,12 +897,13 @@ test('Read, Write and Edit keep Node\'s words for a missing file and a folder, f
   assert.equal(fs.readFileSync(path.join(at, 'target.txt'), 'utf8'), 'made');
 });
 
-test('Read and Edit refuse a file too big to hold in the service and say how to read a part of it', async () => {
+test('Read and Edit refuse a file too big to hold in the service and say how to get at it with Bash', async () => {
   const big = path.join(dir, 'big.log');
   fs.writeFileSync(big, 'first line\n');
-  fs.truncateSync(big, 40 * 1024 * 1024); // sparse: no 40 MB written
-  for (const tool of ['Read', 'Edit'])
-    await assert.rejects(runBuiltin(tool, { file_path: big, offset: 1, limit: 1, old_string: 'first', new_string: 'x' }, { cwd: dir }), /big\.log is 40 MB: Read and Edit take files up to 32 MB\. Read a part of it with Bash/);
+  fs.truncateSync(big, 40 * 1024 * 1024); // sparse: no 40 MiB written
+  const args = { file_path: big, offset: 1, limit: 1, old_string: 'first', new_string: 'x' };
+  await assert.rejects(runBuiltin('Read', args, { cwd: dir }), /big\.log is 40 MiB: Read and Edit take files up to 32 MiB\. Read a part of it with Bash/);
+  await assert.rejects(runBuiltin('Edit', args, { cwd: dir }), /big\.log is 40 MiB: Read and Edit take files up to 32 MiB\. Change it with Bash instead/);
   assert.equal(fs.readFileSync(big).subarray(0, 5).toString(), 'first', 'Edit left it as it was');
   fs.rmSync(big);
 });

@@ -661,17 +661,18 @@ let hasRg: boolean | null = null;
  *  (Read keeps the whole file even for an offset and a limit). A part of a bigger one comes through Bash. */
 const TOOL_FILE_MAX = 32 * 1024 * 1024;
 
-const mb = (n: number) => Math.ceil(n / 1024 / 1024);
+const mib = (n: number) => Math.ceil(n / 1024 / 1024);
 
 /** The bytes of `file` for Read and Edit, opened with openNoWait (the one place that keeps the file tools off named
  *  pipes, sockets and devices), up to TOOL_FILE_MAX: a bigger file is refused with how to get at it through Bash. Read
  *  to the end, not by its size, which procfs and some FUSE files give as 0. */
-function readToolFile(file: string): Buffer {
+function readToolFile(file: string, tool: 'Read' | 'Edit'): Buffer {
   const { fd, size } = openNoWait(file, fs.constants.O_RDONLY);
   try {
     const got = size > TOOL_FILE_MAX ? null : readUpTo(fd, TOOL_FILE_MAX, size);
     if (got && !got.more) return got.bytes;
-    throw new Error(`${file} is ${got ? `over ${mb(TOOL_FILE_MAX)}` : mb(size)} MB: Read and Edit take files up to ${mb(TOOL_FILE_MAX)} MB. Read a part of it with Bash (head, tail, sed -n, grep).`);
+    const how = tool === 'Read' ? 'Read a part of it with Bash (head, tail, sed -n, grep).' : 'Change it with Bash instead (sed -i, a short script).';
+    throw new Error(`${file} is ${got ? `over ${mib(TOOL_FILE_MAX)}` : mib(size)} MiB: Read and Edit take files up to ${mib(TOOL_FILE_MAX)} MiB. ${how}`);
   } finally {
     fs.closeSync(fd);
   }
@@ -739,7 +740,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     }
     case 'Read': {
       const file = abs(a.file_path);
-      const bytes = readToolFile(file);
+      const bytes = readToolFile(file, 'Read');
       // A binary file (a NUL byte near the start, git's test) would reach the model as thousands of characters of
       // mojibake: say what it is instead, as Claude Code's Read does for files it cannot show.
       if (bytes.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${bytes.length} bytes${binaryKind(bytes)}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
@@ -777,7 +778,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       if (typeof a.old_string !== 'string' || typeof a.new_string !== 'string') return { text: 'Edit requires old_string and new_string as strings.', isError: true };
       if (a.replace_all !== undefined && typeof a.replace_all !== 'boolean') return { text: 'replace_all must be a boolean.', isError: true };
       const file = abs(a.file_path);
-      const bytes = readToolFile(file);
+      const bytes = readToolFile(file, 'Edit');
       if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
       const raw = bytes.toString('utf8');
       // A file whose every line ends in CRLF is matched and edited with LF line ends and written back with CRLF, so a
