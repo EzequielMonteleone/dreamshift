@@ -1257,7 +1257,7 @@ test('live view: a restart Chrome refuses (the tab moves to another process) is 
   const v = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null };
   view.viewers.add(v);
   // The viewer zooms in: the screencast stops and starts again at the new size.
-  await view.input(v, { t: 'size', w: 800, h: 600, dpr: 2, zoom: 2 }).catch(() => {});
+  await view.input(v, { t: 'size', w: 800, h: 600, dpr: 2, zoom: 2 });
   assert.ok(await until(() => view.casting, 3_000), 'the live view stays frozen');
   assert.equal(starts, 2);
 });

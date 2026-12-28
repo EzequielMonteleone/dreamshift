@@ -1030,6 +1030,8 @@ export class LiveView {
   private viewers = new Set<Viewer>();
   private lastFrame: Frame | null = null;
   private casting = false;
+  /** A screencast start Chrome refused, tried again soon (startCast). */
+  private castRetry: NodeJS.Timeout | null = null;
   private manualPause = false;
   /** The task whose agent the person took the tab from (Take over); its agent hears when they hand it back. */
   private takenFrom: string | null = null;
@@ -1432,29 +1434,34 @@ export class LiveView {
 
   /**
    * Stop Chrome's screencast and start it again (a new picture size or pixel ratio): the one place that restarts it.
-   * fresh: the last picture is of the old layout. A start that fails (Chrome refuses it while the tab moves to another
-   * process for a new address) is tried again shortly while the same tab is shown and someone watches: else the view
-   * stays empty, and every later size or layout message skips a view that does not cast.
+   * fresh: the last picture is of the old layout. Started again only while someone watches (a parked view stays off).
    */
   private async restartCast(s: string | null, fresh = false) {
     if (!this.cdp || !s || this.session !== s) return;
     if (this.casting) await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
     this.casting = false;
     if (fresh) this.lastFrame = null;
-    try {
-      await this.startCast();
-    } catch {
-      const again = () => this.queue(async () => (this.session === s && !this.casting && this.watching() ? this.restartCast(s) : undefined));
-      setTimeout(() => void again().catch(() => {}), CAST_RETRY_MS).unref();
-    }
+    if (this.session === s && this.watching()) await this.startCast();
   }
 
   private async startCast() {
     if (!this.cdp || !this.session) return;
     if (!this.casting) {
+      const s = this.session;
       const max = this.castMax();
       this.castSize = max;
-      await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, this.session, 6_000);
+      try {
+        await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, s, 6_000);
+      } catch {
+        // Chrome refuses a start while the tab moves to another process for a new address ("Not attached to an active
+        // page"). Nothing else starts it again (size and layout messages restart only a view that casts): try again
+        // shortly while the same tab is shown and someone watches, one try pending at a time.
+        this.castRetry ??= setTimeout(() => {
+          this.castRetry = null;
+          void this.queue(async () => (this.session === s && !this.casting && this.watching() ? this.startCast() : undefined)).catch(() => {});
+        }, CAST_RETRY_MS).unref();
+        return;
+      }
       this.casting = true;
     }
     // The screencast sends frames only when the page changes: a new viewer of a still page would see nothing.
