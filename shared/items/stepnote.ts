@@ -34,7 +34,6 @@ export const STEP_NOTE_KEYS = [...new Set(Object.values(ORCH_KEYS)), ...Object.v
 /** The command's text on the line: its label, else the first line of the command, at most this long. */
 export const CMD_MAX = 120;
 
-
 const num = (x: unknown): number | undefined => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : undefined);
 
 /** The item of an orchestrator note, a command or a compaction; undefined for any other kind. Never throws. */
