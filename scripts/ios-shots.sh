@@ -811,6 +811,19 @@ projects_shots() {
   shot 91-project-page 12 -demoInApp 1 -demoProjects 1 -demoProject p1
 }
 if [ "${SHOTS_ONLY:-}" = projects ]; then projects_shots; kill %1 2>/dev/null || true; exit 0; fi
+# SHOTS_ONLY=priority (#8176): t1's priority banner with a typed quick answer, then a moment after t3 got a new card.
+if [ "${SHOTS_ONLY:-}" = priority ]; then
+  BAR=1
+  shot priority-00-warmup 20 -demoInApp 1
+  for look in light dark; do
+    xcrun simctl ui "$DEV" appearance "$look"
+    shot "priority-$look-1" 18 -demoInApp 1 -demoPriorityRace "On my way"
+    sleep 16
+    xcrun simctl io "$DEV" screenshot "$OUT/priority-$look-2.png"
+  done
+  xcrun simctl ui "$DEV" appearance light
+  kill %1 2>/dev/null || true; exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = store ]; then
   # Apple's 9:41 and a full status bar; set again before every shot (a relaunch can drop it), the time as plain text
   # (an ISO date was ignored: the shots showed the runner's clock).

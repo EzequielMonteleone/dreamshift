@@ -113,6 +113,8 @@ enum Demo {
         /// people try, so its list stays as it is.
         var projects: Obj?
         var projectArchive: [Obj] = []
+        /// `-demoPriorityRace <text>` (SHOTS_ONLY=priority, #8176): when t1 gets a new card, then t3 a new question.
+        var priorityRace: [Double] = []
 
         init(now: Double) {
             Demo.words = Demo.localize(Demo.sample ?? [:])
@@ -246,6 +248,12 @@ enum Demo {
                          ["preview": "Done. Take a look when you have a minute.", "pending": "done"])
                     events[id] = [said(id + "a", "Done. Take a look when you have a minute.")]
                 }
+            }
+            // `-demoPriorityRace <text>` (SHOTS_ONLY=priority): t1 and t3 are priority chats; t1 gets a new card after 8 s
+            // (its banner's quick answer then holds the text, PriorityHeadsUp), t3 a new question 14 s later.
+            if UserDefaults.standard.string(forKey: "demoPriorityRace") != nil {
+                for i in tasks.indices where ["t1", "t3"].contains(tasks[i]["id"] as? String ?? "") { tasks[i]["priority"] = ["at": now, "until": NSNull()] as Obj }
+                priorityRace = [now + 8_000, now + 22_000]
             }
         }
 
@@ -729,6 +737,17 @@ enum Demo {
 
     /// A task whose demo work is over comes back with a done card, as an agent would.
     private static func finishWork(_ s: State, _ now: Double) {
+        while let at = s.priorityRace.first, at <= now {
+            s.priorityRace.removeFirst()
+            if !s.priorityRace.isEmpty { if let i = s.index("t1") { s.tasks[i]["updatedAt"] = now }; continue }
+            var list = s.events["t3"] ?? []
+            for i in list.indices where list[i]["kind"] as? String == "ask" { list[i]["answered"] = true }
+            s.n += 1
+            list.append(["id": "pq\(s.n)", "at": now, "kind": "ask", "question": "Publish the German page today?", // i18n-ignore: demo data
+                         "options": [["label": "Yes, today"], ["label": "Wait for the review"]], "links": [Any](), "commands": [Any]()]) // i18n-ignore: demo data
+            s.events["t3"] = list
+            if let i = s.index("t3") { s.tasks[i].merge(["pending": "ask", "asking": true, "preview": "Publish the German page today?", "updatedAt": now]) { _, x in x } } // i18n-ignore: demo data
+        }
         while let at = s.incoming.first, at <= now {
             s.incoming.removeFirst()
             s.n += 1

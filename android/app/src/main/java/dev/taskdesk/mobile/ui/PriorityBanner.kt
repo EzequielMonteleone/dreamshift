@@ -82,6 +82,8 @@ fun PriorityBanner(
         val ask = peek?.loadAsk?.invoke(t.id)
         askId = ask?.first
         cardQuestion = ask?.second
+        // CI screenshots (#8176): t1's quick answer typed (`--es demoPriorityRace <text>`).
+        dev.taskdesk.mobile.Demo.priorityRace?.let { if (t.id == "t1" && askId != null) answer = it }
     }
     fun sendQuickAnswer(aid: String) {
         val trimmed = answer.trim()
