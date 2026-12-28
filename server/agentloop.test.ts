@@ -813,11 +813,35 @@ test('Edit refuses Latin-1 without changing the file', async () => {
 test('Read, Write and Edit refuse a FIFO and never block the service', { skip: process.platform === 'win32' }, () => {
   const fifo = path.join(dir, 'fifo');
   assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
-  // In a child: a call that blocks would hang this process for good.
-  const code = `const { runBuiltin } = await import(${JSON.stringify(path.resolve('server/agentloop.ts'))}); for (const tool of ['Read', 'Write', 'Edit']) await runBuiltin(tool, { file_path: process.argv[1], content: 'x', old_string: 'a', new_string: 'b' }, { cwd: '/' }).catch((e) => console.log(tool, e.message));`;
+  // In a child: a call that blocks would hang this process for good. Once with nobody at the pipe's other end, once
+  // with a reader there (then opening it for writing works, and only the opened file's type refuses it).
+  const tools = `for (const tool of ['Read', 'Write', 'Edit']) await runBuiltin(tool, { file_path: process.argv[1], content: 'x', old_string: 'a', new_string: 'b' }, { cwd: '/' }).catch((e) => console.log(tool, e.message));`;
+  const code = `const fs = await import('node:fs'); const { runBuiltin } = await import(${JSON.stringify(path.resolve('server/agentloop.ts'))}); ${tools} const reader = fs.openSync(process.argv[1], fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); ${tools} fs.closeSync(reader);`;
   const r = spawnSync(process.execPath, ['--import', './server/testenv.ts', '--input-type=module', '-e', code, fifo], { encoding: 'utf8', timeout: 10_000 });
   assert.equal(r.signal, null, `the tools came back (${r.stdout.trim() || 'none did'})`);
-  assert.equal(r.stdout, ['Read', 'Write', 'Edit'].map((tool) => `${tool} ${fifo} is not a regular file.\n`).join(''));
+  const refused = ['Read', 'Write', 'Edit'].map((tool) => `${tool} ${fifo} is not a regular file.\n`).join('');
+  assert.equal(r.stdout, refused + refused);
+});
+
+test('Read, Write and Edit keep Node\'s words for a missing file and a folder, follow links and write the whole file', async () => {
+  const at = fs.mkdtempSync(path.join(dir, 'files-'));
+  fs.mkdirSync(path.join(at, 'folder'));
+  const call = (tool: string, file: string, more: Record<string, unknown> = {}) => runBuiltin(tool, { file_path: path.join(at, file), ...more }, { cwd: at });
+  await assert.rejects(call('Read', 'missing'), /^Error: ENOENT: no such file or directory, open /);
+  await assert.rejects(call('Edit', 'missing', { old_string: 'a', new_string: 'b' }), /^Error: ENOENT/);
+  await assert.rejects(call('Read', 'folder'), /^Error: EISDIR: illegal operation on a directory, read$/);
+  await assert.rejects(call('Write', 'folder', { content: 'x' }), /^Error: EISDIR: illegal operation on a directory, open /);
+  // A shorter text replaces a longer file whole, through a link too, and a link to nothing makes its target.
+  fs.writeFileSync(path.join(at, 'long.txt'), 'a long first version\n');
+  fs.symlinkSync(path.join(at, 'long.txt'), path.join(at, 'link'));
+  assert.equal((await call('Write', 'link', { content: 'short\n' })).isError, undefined);
+  assert.equal(fs.readFileSync(path.join(at, 'long.txt'), 'utf8'), 'short\n');
+  assert.equal((await call('Edit', 'link', { old_string: 'short', new_string: 'x' })).isError, undefined);
+  assert.equal(fs.readFileSync(path.join(at, 'long.txt'), 'utf8'), 'x\n');
+  assert.match((await call('Read', 'link')).text, /^\s+1\tx$/);
+  fs.symlinkSync(path.join(at, 'target.txt'), path.join(at, 'dangling'));
+  await call('Write', 'dangling', { content: 'made' });
+  assert.equal(fs.readFileSync(path.join(at, 'target.txt'), 'utf8'), 'made');
 });
 
 test('a long command reports the whole omitted count in the text sent to the model', async () => {

@@ -19,7 +19,6 @@ import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
 import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 import { endProcess } from './capout.ts';
-import { readSafe } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
@@ -657,11 +656,46 @@ function binaryKind(b: Buffer): string {
 
 let hasRg: boolean | null = null;
 
-/** Throws for a named pipe, socket or device: opening one can block the whole service (#7549). Gives `file` back. */
-function notSpecial(file: string): string {
-  const st = fs.statSync(file, { throwIfNoEntry: false });
-  if (st && !st.isFile() && !st.isDirectory()) throw new Error(`${file} is not a regular file.`);
-  return file;
+/** Opens `file` for Read, Write and Edit, the one place that keeps them off named pipes, sockets and devices: the loop
+ *  runs inside the service, and opening a pipe waits for its other end, so every task would wait too. The open never
+ *  waits (O_NONBLOCK) and what was opened is checked, so nothing can swap the path between a check and the open. A
+ *  file, a folder (Node's own EISDIR when read), a link and a missing file keep Node's words; anything else is
+ *  "<file> is not a regular file.". Close the fd when done. */
+function openToolFile(file: string, flags: number): number {
+  const special = () => new Error(`${file} is not a regular file.`);
+  let fd: number;
+  try {
+    fd = fs.openSync(file, flags | fs.constants.O_NONBLOCK);
+  } catch (e) {
+    // A pipe nobody reads, a socket (ENXIO) or a device it may not open is still no regular file.
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    throw st && !st.isFile() && !st.isDirectory() ? special() : e;
+  }
+  const st = fs.fstatSync(fd);
+  if (st.isFile() || st.isDirectory()) return fd;
+  fs.closeSync(fd);
+  throw special();
+}
+
+/** The bytes of `file`, opened with openToolFile. */
+function readToolFile(file: string): Buffer {
+  const fd = openToolFile(file, fs.constants.O_RDONLY);
+  try {
+    return fs.readFileSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Writes `data` as the whole of `file` (made when missing), opened with openToolFile. */
+function writeToolFile(file: string, data: string) {
+  const fd = openToolFile(file, fs.constants.O_WRONLY | fs.constants.O_CREAT);
+  try {
+    fs.ftruncateSync(fd, 0);
+    fs.writeFileSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 const GLOB_WORKER = `
@@ -715,7 +749,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     }
     case 'Read': {
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file);
       // A binary file (a NUL byte near the start, git's test) would reach the model as thousands of characters of
       // mojibake: say what it is instead, as Claude Code's Read does for files it cannot show.
       if (bytes.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${bytes.length} bytes${binaryKind(bytes)}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
@@ -746,14 +780,14 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       if (typeof a.content !== 'string') return { text: 'Write requires content as a string.', isError: true };
       const file = abs(a.file_path);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(notSpecial(file), a.content);
+      writeToolFile(file, a.content);
       return { text: `Wrote ${file} (${lineCount(a.content)} lines).` };
     }
     case 'Edit': {
       if (typeof a.old_string !== 'string' || typeof a.new_string !== 'string') return { text: 'Edit requires old_string and new_string as strings.', isError: true };
       if (a.replace_all !== undefined && typeof a.replace_all !== 'boolean') return { text: 'replace_all must be a boolean.', isError: true };
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file);
       if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
       const raw = bytes.toString('utf8');
       // A file whose every line ends in CRLF is matched and edited with LF line ends and written back with CRLF, so a
@@ -768,7 +802,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };
       if (count > 1 && !a.replace_all) return { text: `old_string is found ${count} times in ${file}: give more context, or set replace_all.`, isError: true };
       const out = a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
-      fs.writeFileSync(notSpecial(file), crlf ? out.replace(/\n/g, '\r\n') : out);
+      writeToolFile(file, crlf ? out.replace(/\n/g, '\r\n') : out);
       return { text: `Edited ${file} (${a.replace_all ? count : 1} replacement${a.replace_all && count > 1 ? 's' : ''}).` };
     }
     case 'Glob': {

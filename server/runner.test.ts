@@ -1742,6 +1742,8 @@ test('waitingForRetry: a task between a lost session and its retry goes on after
   assert.equal(waitingForRetry(base), true);
   assert.equal(waitingForRetry({ ...base, lostSession: null }), false, 'never started: neverStarted starts it');
   assert.equal(waitingForRetry({ ...base, macWait: 1 }), false, 'waits for the computer on purpose');
+  // Only in Working: recover() reads every chat in Working at once, so this one is never left to the background pass.
+  assert.equal(waitingForRetry({ ...base, status: 'input' }), false);
 });
 
 test('cutBetweenTurns: a restart while the orchestrator decided (or the placement ran) does not leave the task working for good', async () => {

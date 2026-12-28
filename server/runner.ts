@@ -178,7 +178,8 @@ const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60
 const judging = new Map<string, { abort: AbortController; kind: 'ask' | 'done' | 'stop' }>();
 /** When the person last pressed Stop on a task: an orchestrator decision from before it is dropped. */
 const stoppedAt = new Map<string, number>();
-/** Monotonic count of Stop calls per task: a Stop after a turn leaves `running` supersedes what `settleTurn` does next. */
+/** Monotonic count of Stop calls per task: a Stop after a turn leaves `running` supersedes what `settleTurn` does next.
+ *  A count, not stoppedAt's time: a Stop in the same millisecond as the turn's end is still told apart. */
 const stopCount = new Map<string, number>();
 /** The task was stopped after `at`: a voice message (or one waiting behind it) sent before that is not read by a session. */
 const stoppedSince = (taskId: string, at: number) => (stoppedAt.get(taskId) ?? 0) > at;
@@ -1508,7 +1509,9 @@ type Run = {
   /** The turn is only the person's `/compact`: when it fails there is no work to go on with (settleTurn). A message that
    *  comes while it runs makes it an ordinary turn. */
   compactOnly?: boolean;
-  /** Dreamshift's own loop: the prompt from the start of preparation, with its file only once runLoop writes it. */
+  /** Dreamshift's own loop: the prompt from the start of preparation, with its file only once runLoop writes it. Gone
+   *  once Stop took it (firstUnread): the abort signal cannot say that, since Send now and a drain abort the turn too and
+   *  the prompt must still reach the session then. */
   loopMessage?: { file?: string; text: string };
   /** The silence watchdog ended this turn (turnwatch.ts): how long the engine had sent nothing. Its end is an error. */
   stalled?: number;
@@ -1527,7 +1530,8 @@ const runJobs = new Map<string, string | undefined>();
 const runModels = new Map<string, string>();
 /** Task.runOn for a scheduled run in the task's own session: the one place that writes it (runTurn, settleTurn's goOn). */
 const runOnOf = (jobId: string, prior?: Run['prior']): NonNullable<Task['runOn']> => ({ jobId, ...(prior ? { prior } : {}) });
-/** A question turn a restart cut off (Task.questionTurn), for the turn that resumes it (resumeAfterRestart). */
+/** A question turn a restart cut off (Task.questionTurn), for the turn that resumes it (resumeAfterRestart). Not read from
+ *  Task.questionTurn in runTurn: that alone cannot tell the resuming turn from another system turn (a scheduled run). */
 const resumedQuestions = new Map<string, NonNullable<Task['questionTurn']>>();
 
 /** What makes a turn a question turn (settleTurn): the person asked something, or wrote in mode `wait`. Null for any
@@ -6285,13 +6289,9 @@ async function settleTurn(taskId: string, run: Run) {
   // retry, the move to another provider, the person's reply or Resume) reads it first, once. The turn's first message
   // waits by its parts (Pushed.keep). Dreamshift's own note waits only when no session started (no usable account, e.g. a
   // scheduled run's prompt); else the next turn writes its own.
-  if (outcome.error && !outcome.aborted) {
-    // A fresh scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
-    keepUnread(taskId, [...firstUnread(run, !unreadTurn(outcome)), ...run.inbox.left(run.firstUuid ?? undefined)]);
-  } else if (outcome.limit && !outcome.aborted) {
-    // Queued follow-ups never ran before the limit hit: keep them in Task.unread (the turn's own message stays in the session).
-    keepUnread(taskId, run.inbox.left(run.firstUuid ?? undefined));
-  }
+  // At a limit the queued follow-ups never ran either; the turn's own message stays in the session then. A fresh
+  // scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
+  if ((outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, [...(outcome.error ? firstUnread(run, !unreadTurn(outcome)) : []), ...run.inbox.left(run.firstUuid ?? undefined)]);
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
     updateTask(taskId, { resumeAt: null });
@@ -8377,7 +8377,8 @@ function openUndecided(taskId: string, ev: Extract<ChatEvent, { kind: 'ask' | 'd
 
 /** Active or pending-card chats that must be reconciled before recover() decides whether to reattach or resume them. */
 function needsSyncRecovery(t: Task): boolean {
-  return t.busy || t.status === 'working' || t.pending === 'ask' || neverStarted(t) || waitingForRetry(t);
+  // A chat that never started (neverStarted) or waits for its retry (waitingForRetry) is in Working too.
+  return t.busy || t.status === 'working' || t.pending === 'ask';
 }
 
 /** Background reconciliation for idle unarchived chats so startup does not synchronously read hundreds of MB before listening. */
