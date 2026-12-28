@@ -356,7 +356,7 @@ describe('a message after Stop', { concurrency: true }, () => {
       assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', 'and in Rome'], queued: true });
       void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
       await until('the agent read the next message', () => reads(engine, unit, 2).length > 0);
-      assert.match(reads(engine, unit, 2).join(' '), /^keep the old logo\s+and in Rome\s+Continue\.$/);
+      assert.match(withoutStopNote(reads(engine, unit, 2).join(' ')), /^- start the long job - what is the weather\) keep the old logo and in Rome Continue\.$/);
       // Once read, a Stop does not queue them again.
       await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
       stop(id);
@@ -400,7 +400,7 @@ describe('a message after Stop', { concurrency: true }, () => {
       stop(id);
       // Then
       await until('the agent read "do X instead"', () => reads(engine, unit, 1).length > 0);
-      assert.deepEqual({ read: reads(engine, unit, 1), stopped: stoppedRows(id) }, { read: ['do X instead'], stopped: 1 });
+      assert.deepEqual({ read: reads(engine, unit, 1).map(withoutStopNote), stopped: stoppedRows(id) }, { read: ['- start the long job) do X instead'], stopped: 1 });
       await finish(engine, id, unit);
     });
 
@@ -416,8 +416,8 @@ describe('a message after Stop', { concurrency: true }, () => {
       await until('the agent read "do X instead"', () => allReads(engine, unit).some((r) => r.includes('do X instead')));
       await finish(engine, id, unit);
       assert.deepEqual(
-        { read: allReads(engine, unit).filter((r) => r.includes('do X instead')), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id) },
-        { read: ['do X instead'], sentNow: 0, stopped: 1 },
+        { read: allReads(engine, unit).filter((r) => r.includes('do X instead')).map(withoutStopNote), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id) },
+        { read: ['- start the long job) do X instead'], sentNow: 0, stopped: 1 },
       );
     });
 
@@ -448,7 +448,7 @@ describe('a message after Stop', { concurrency: true }, () => {
     await until('the agent read the answer', () => reads('codex', unit, 1).length > 0);
     await finish('codex', id, unit);
     assert.deepEqual(
-      { startsWithKeep: reads('codex', unit, 1)[0].startsWith('Keep'), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id), sessions: sessions('codex', unit) },
+      { startsWithKeep: withoutStopNote(reads('codex', unit, 1)[0]).startsWith('- start the long job) Keep'), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id), sessions: sessions('codex', unit) },
       { startsWithKeep: true, sentNow: 0, stopped: 1, sessions: 2 },
     );
   });
