@@ -124,3 +124,15 @@ test('chats looked at longest ago are cut first, shown ones never', () => {
   assert.deepEqual(chatsToTrim(chats, new Set(['c']), 10000, 60), ['b', 'a']);
   assert.deepEqual(chatsToTrim(chats, new Set(), 100000, 60), []);
 });
+
+test('only a chat the web makes itself starts as an empty loaded chat; one the service made loads from it', async () => {
+  // A live event of a chat with no list is dropped (eventstore liveEvent), so a chat the service made (a Bot, a side
+  // chat) and stored empty before its first load would count as loaded and never get the events that came before the
+  // create call answered. Only startTask's chat (still pending, made by the web) may start empty.
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
+  const empty = [...app.matchAll(/storeChat\(([\w.]+), \[\]\)/g)].map((m) => app.slice(0, m.index).split('\n').length);
+  const start = app.split('\n').findIndex((l) => l.includes('const startTask = useCallback(')) + 1;
+  assert.equal(empty.length, 1, `empty chats stored at App.tsx lines ${empty.join(', ')}`);
+  assert.ok(empty[0] > start && empty[0] < start + 5, 'the one empty chat is the new task of startTask');
+});
