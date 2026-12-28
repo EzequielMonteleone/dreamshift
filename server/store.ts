@@ -256,7 +256,7 @@ export type Task = {
   approval?: string | null;
   /** When the decision stack's waiting picks go to the agent (stackflow.ts): kept across a restart. */
   stackDue?: number | null;
-  /** The open to-dos of the done card whose to-dos count (`todoCardOf`; `i`: its index on the card), kept by
+  /** The open to-dos of the done report (`doneReportOf`; `i`: its index on the card), kept by
    *  addEvent/patchEvent (syncTodos).
    *  They stay after Archive. They are issues of the person too (issues.ts `syncCardTodos`, the To-dos page); older
    *  phone apps read them from here. */
@@ -1524,7 +1524,8 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   emit({ type: 'event', taskId, event: ev, patch: true, fields, rev: eventsVersion(taskId) });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);
   if (ev.kind === 'done' || 'hidden' in fields) syncTodos(taskId);
-  if ((ev.kind === 'tool' && isPlanTool(ev.name)) || 'hidden' in fields) {
+  // A done card that comes to stand (or is turned back) finishes the step list or leaves it as it was (`doneStands`).
+  if ((ev.kind === 'tool' && isPlanTool(ev.name)) || 'hidden' in fields || (ev.kind === 'done' && ('deciding' in fields || 'turnedBack' in fields))) {
     plans.delete(taskId);
     syncPlan(taskId);
   }
