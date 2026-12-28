@@ -1,12 +1,13 @@
 // The one mask for keys, tokens and passwords in a text before it is stored, logged or sent: tool call arguments
 // (toolcalls.ts), handover transcripts and read_history (sessionhandover.ts), a process's stderr tail (stderrtail.ts),
 // the sign-in log (authevents.ts) and bug reports (bugreport.ts, which also hides people, emails, IPs and phones). A
-// key format or command-line flag added here is hidden everywhere. Also the one home-folder mask (bug reports, the
-// usage classifier's folder). Tested in secretmask.test.ts and bugreport.test.ts.
+// command-line flag added here, or a key format added to kit/lib/keyformats.mjs, is hidden everywhere. Also the one
+// home-folder mask (bug reports, the usage classifier's folder). Tested in secretmask.test.ts and bugreport.test.ts.
 
-/** Keys and tokens by their known prefix (Anthropic, OpenRouter, OpenAI, GitHub, Slack, Google API keys and OAuth
- *  tokens, JWTs). */
-const PREFIX_KEYS = /\b(?:sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,}|ya29\.[\w.-]{10,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)|(?<![\w/])1\/\/[\w.-]{10,}/g;
+import { keyPattern } from '../kit/lib/keyformats.mjs';
+
+/** Keys and tokens by their known prefix, the one list in kit/lib/keyformats.mjs (also cut short: `any`). */
+const PREFIX_KEYS = keyPattern('any');
 // A value already masked (`[secret]` in bug reports, `[hidden]` elsewhere) is not masked again.
 // The scheme starts at a word's edge and is short: from every letter of a long run it would scan the run again.
 const URL_PASSWORD = /((?<![a-zA-Z0-9+.-])[a-zA-Z][a-zA-Z0-9+.-]{0,31}:\/\/[^:\s/@"']*:)(?!\[(?:secret|hidden)\])([^\s/@"']+)@/g;
