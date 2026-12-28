@@ -64,6 +64,8 @@ extension API {
         try JSONDecoder().decode(IssueGroup.self, from: await send("/api/issues/groups/\(id)", method: "POST", body: body, timeout: 15))
     }
     func deleteIssueGroup(_ id: String) async throws { _ = try await send("/api/issues/groups/\(id)", method: "DELETE", timeout: 15) }
+    /// Undo of Remove (also of a to-do group): the server puts the group back with its id and its to-dos in it.
+    func restoreIssueGroup(_ id: String) async throws { _ = try await send("/api/issues/restore", method: "POST", body: ["group": id], timeout: 15) }
     /// Settings › To-dos › Import to-dos.
     func todoImportStatus() async throws -> TodoImportStatus { try JSONDecoder().decode(TodoImportStatus.self, from: await send("/api/issues/import", timeout: 15)) }
     func linearTeams() async throws -> LinearTeamList { try JSONDecoder().decode(LinearTeamList.self, from: await send("/api/issues/import/linear", timeout: 30)) }
@@ -366,23 +368,11 @@ struct TodoGroupView: View {
     private func remove() async {
         guard let api = store.api else { return }
         let g = group
-        let members = (store.issueList?.issues ?? []).filter { $0.group == g.id }.map(\.id)
         do {
             try await api.deleteIssueGroup(g.id)
             await store.loadIssues()
             dismiss()
-            store.show(tr("Removed the group “{name}”", ["name": g.name]), undo: {
-                Task {
-                    guard let api = store.api else { return }
-                    do {
-                        let n = try await api.addIssueGroup(["name": g.name, "color": g.color, "shared": g.shared == true, "key": g.key])
-                        for id in members { try await api.editIssue(id, ["group": n.id]) }
-                    } catch {
-                        store.notice = error.localizedDescription
-                    }
-                    await store.loadIssues()
-                }
-            }, reopen: nil)
+            store.issueUndo(tr("Removed the group “{name}”", ["name": g.name])) { try await $0.restoreIssueGroup(g.id) }
         } catch {
             self.error = error.localizedDescription
         }

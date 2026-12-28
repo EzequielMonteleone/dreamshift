@@ -544,6 +544,8 @@ class Api(private val pairing: Pairing) {
     suspend fun addIssueGroup(name: String): IssueGroup =
         json.decodeFromString(IssueGroup.serializer(), send("/api/issues/groups", "POST", mapOf("name" to name)))
     suspend fun removeIssueGroup(id: String) { send("/api/issues/groups/$id", "DELETE") }
+    /** Undo of removing a group (also a to-do group): the server puts it back with its id and its to-dos in it. */
+    suspend fun restoreIssueGroup(id: String) { send("/api/issues/restore", "POST", mapOf("group" to id)) }
     suspend fun editIssue(key: String, body: Map<String, Any?>): Issue =
         json.decodeFromString(Issue.serializer(), send("/api/issues/" + java.net.URLEncoder.encode(key, "UTF-8"), "POST", body))
 

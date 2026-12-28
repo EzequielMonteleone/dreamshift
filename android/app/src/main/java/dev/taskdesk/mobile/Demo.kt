@@ -107,6 +107,9 @@ object Demo {
         val issueGroups = mutableListOf<Obj>()
         val issueLabels = mutableListOf<Obj>()
         val removedIssues = mutableMapOf<String, Obj>()
+        /** Removed groups kept for Undo (server/issues.ts removedGroups): the group, the ids of its to-dos, and whether it
+         *  was a to-do group (the To-dos page) or an issue group (Settings › To-dos). */
+        val removedGroups = mutableMapOf<String, Triple<Obj, List<String>, Boolean>>()
         /** The next number per issue key prefix (the highest key of the samples, then counted up). */
         val issueSeq = mutableMapOf("I" to 0)
         val groups = mutableListOf<Obj>()
@@ -434,7 +437,14 @@ object Demo {
             url.startsWith("/api/upload") -> return encode(mapOf("path" to "/home/alice/.taskdesk/uploads/" + (path.substringAfter("name=", "file")), "name" to "file", "size" to 0))
             url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Voice is off in the demo."))
             p.getOrNull(1) == "todos" && p.getOrNull(2) == "groups" -> {
-                if (method == "DELETE") { s.groups.removeAll { it["id"] == p.getOrNull(3) }; s.todos.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }; return OK }
+                if (method == "DELETE") {
+                    val id = p.getOrNull(3).orEmpty()
+                    val g = s.groups.firstOrNull { it["id"] == id } ?: return OK
+                    s.groups.remove(g)
+                    val members = s.todos.filter { it["group"] == id }.onEach { it["group"] = null }.mapNotNull { it["id"] as? String }
+                    s.removedGroups[id] = Triple(g, members, true)
+                    return OK
+                }
                 val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to IssueRules.cleanName(b["name"] as? String, 40).orEmpty(), "color" to "#9f7aea") // i18n-ignore
                 s.groups.add(g)
                 return encode(g)
@@ -518,9 +528,18 @@ object Demo {
                 return encode(g)
             }
             url.startsWith("/api/issues/groups/") && method == "DELETE" -> {
-                s.issueGroups.removeAll { it["id"] == p.getOrNull(3) }
-                s.issues.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }
+                val id = p.getOrNull(3).orEmpty()
+                val g = s.issueGroups.firstOrNull { it["id"] == id } ?: return OK
+                s.issueGroups.remove(g)
+                val members = s.issues.filter { it["group"] == id }.onEach { it["group"] = null }.mapNotNull { it["id"] as? String }
+                s.removedGroups[id] = Triple(g, members, false)
                 return OK
+            }
+            url == "/api/issues/restore" && b["group"] is String -> {
+                val (g, members, todo) = s.removedGroups.remove(b["group"]) ?: throw dev.taskdesk.mobile.api.ApiException(400, tr("Not in the demo"))
+                (if (todo) s.groups else s.issueGroups).add(g)
+                (if (todo) s.todos else s.issues).filter { it["group"] == null && it["id"] in members }.forEach { it["group"] = g["id"] }
+                return encode(g)
             }
             url == "/api/issues/restore" -> {
                 val id = ((b["issue"] as? Map<*, *>)?.get("id") ?: b["id"]) as? String

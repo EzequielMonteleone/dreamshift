@@ -1763,7 +1763,10 @@ class Store(app: Application) : AndroidViewModel(app) {
         toast.value = Toast(tr("Saved"), undo = { todoCall { it.editTodoGroup(g.id, g.name, g.color) } })
     }
 
-    fun deleteTodoGroup(id: String) = todoCall { it.deleteTodoGroup(id) }
+    fun deleteTodoGroup(g: dev.taskdesk.mobile.api.TodoGroup) = todoCall { api ->
+        api.deleteTodoGroup(g.id)
+        toast.value = Toast(tr("Removed the group “{name}”", "name" to g.name), undo = { todoCall { it.restoreIssueGroup(g.id) } })
+    }
 
     /** The to-do being handed to an agent right now (its row's key or its issue's id; one at a time). */
     val handingTodo = MutableStateFlow<String?>(null)

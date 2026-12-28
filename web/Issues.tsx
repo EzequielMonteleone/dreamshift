@@ -1922,19 +1922,13 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
     for (const k of Object.keys(f) as (keyof typeof f)[]) (back as Record<string, unknown>)[k] = g[k];
     return undoable(f.name !== undefined && f.name !== g.name ? tr("Renamed the group “{name}”", { name: g.name }) : tr("Changed the group “{name}”", { name: g.name }), () => api.editIssueGroup(g.id, f), () => api.editIssueGroup(g.id, back).then(reloadTodos)).then(onReload, (e: Error) => flash(e.message));
   };
-  // Removing a group: its to-dos stay, without a group. Undo makes it again (a new id) and puts them back in it.
-  const removeGroup = (g: IssueGroup) => {
-    const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
-    return undoable(
+  // Removing a group: its to-dos stay, without a group. Undo puts it back on the server (same id, its to-dos in it).
+  const removeGroup = (g: IssueGroup) =>
+    undoable(
       tr("Removed the group “{name}”", { name: g.name }),
       () => api.deleteIssueGroup(g.id),
-      async () => {
-        const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: g.shared, key: g.key });
-        await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-        reloadTodos();
-      },
+      () => api.restoreIssueGroup(g.id).then(reloadTodos),
     ).then(() => (onReload(), flash(tr("Removed the group “{name}”", { name: g.name }), { undo: true })), (e: Error) => flash(e.message));
-  };
   return (
     <div className="is-groups" role="region" aria-label={tr("Groups")}>
       <header>

@@ -615,22 +615,12 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
       .catch((e: Error) => onError(e.message));
   };
   const remove = (g: TodoGroup) => {
-    // No confirm: Z (and the toast's Undo) makes the group again (a new id) and puts its to-dos back in it.
-    api
-      .issues()
-      .then((data) => {
-        const full = data.groups.find((x) => x.id === g.id);
-        const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
-        return undoable(
-          tr("Removed the group “{name}”", { name: g.name }),
-          () => api.deleteTodoGroup(g.id),
-          async () => {
-            const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: full?.shared, key: full?.key });
-            await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-            reload();
-          },
-        );
-      })
+    // No confirm: Z (and the toast's Undo) puts the group back on the server (same id, its to-dos in it).
+    undoable(
+      tr("Removed the group “{name}”", { name: g.name }),
+      () => api.deleteTodoGroup(g.id),
+      () => api.restoreIssueGroup(g.id).then(reload),
+    )
       .then(() => setList((l) => l.filter((x) => x.id !== g.id)))
       .catch((e: Error) => onError(e.message));
   };
