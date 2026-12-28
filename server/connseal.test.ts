@@ -507,6 +507,37 @@ test('a claim whose request ends while the device refreshes keeps the rotated si
   leaseEnds();
 });
 
+test('a phone refreshes later only after remint-start, once per ask; a resent claim answer keeps that refresh; a failed claim hands its rotated sign-in over (#3887)', async () => {
+  const [ta, tb] = [1, 2].map(() => store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]));
+  const ask = (t: { id: string }) => sl.getLoginGrant(v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((x) => x.connector === 'gmail')!, reason: 'read mail' }).linked!)!;
+  const a = ask(ta);
+  const keep = await approveOn('ann', a, 'phone');
+  assert.equal(sl.startRemint('ann', a.id, 'phone'), false, 'nothing asked: a late push refreshes nothing');
+  const asked = sl.askRemint(a.id, 5000);
+  assert.equal(sl.startRemint('ann', a.id, who('computer')), false, 'only its device');
+  assert.equal(sl.startRemint('ann', a.id, 'phone'), true);
+  assert.equal(sl.startRemint('ann', a.id, 'phone'), false, 'a push and a poll of the same ask: one refresh');
+  // A claim answer of A sent again is refused and does not end the refresh that runs now.
+  await assert.rejects(sl.approveLogin('ann', a.id, {}, a.rev, undefined, 'phone', undefined, {}, 'phone'), /already/);
+  const b = ask(tb);
+  await assert.rejects(sl.claimMint('ann', b.id, b.rev, 'phone', 'phone', 'phone', 0), /being finished/);
+  provider.rotate = true;
+  sl.answerRemint('ann', a.id, 'phone', (await cm.mintHeld(keep, { seal: sealed.seal, fetch: providerFetch })) as Record<string, unknown>);
+  provider.rotate = false;
+  assert.ok(await asked);
+  // B's phone refreshes at its claim but cannot hand the answer over: its /fail brings the rotated sign-in, kept.
+  const { mint } = await sl.claimMint('ann', b.id, b.rev, 'phone', 'phone', 'phone', 0);
+  const m = cm.claimedMint(cm.readMint(mint)!, mint).mint;
+  const keepOpen = (box: unknown, slug: string) => sealed.open(phone.getPrivateKey(), phone.getPublicKey().toString('base64'), box as Parameters<typeof sealed.open>[2], sealed.aadFor('keep', 'ann', slug));
+  provider.rotate = true;
+  const r = await cm.mintFromAsk({ person: 'ann', mint: m, vaultToken: keepOpen(m.keep, m.vault) }, { open: sealed.open, seal: sealed.seal, fetch: providerFetch });
+  provider.rotate = false;
+  sl.failLogin('ann', b.id, 'no network', 'phone', undefined, 'phone', { error: 'no network', resealed: (r.answer as { resealed?: unknown }).resealed });
+  assert.equal(signinValue('ann', 'gmail').mint.refreshToken, `RT-rotated-${provider.n}`);
+  leaseEnds();
+  for (const t of [ta, tb]) v.endTaskGrants(t.id);
+});
+
 test('a refresh that fails on the device ends the request with the reason; nothing is replaced', async () => {
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const g = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'gmail')!, reason: 'read mail' });

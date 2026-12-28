@@ -484,7 +484,7 @@ actor MintHolder {
         for attempt in 0..<3 {
             if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000) }
             do {
-                _ = try await api.send("/api/vault/logins/\(id)/minted", method: "POST", body: ans, timeout: 30)
+                _ = try await api.send("/api/vault/logins/\(id)/minted", method: "POST", body: ans, timeout: 20)
                 return
             } catch let APIError.http(code, _) where code > 0 && code < 500 {
                 return
