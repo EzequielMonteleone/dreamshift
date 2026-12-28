@@ -49,6 +49,8 @@ class TextInTest {
     fun spaces() {
         val want = file["spaces"]!!.jsonArray.map { it.jsonPrimitive.content.toInt(16) }
         assertTrue(want.size > 20)
+        // A shorthand class means something else on a phone (ICU) than here on the JVM, so the list spells out every sign.
+        for (short in listOf("\\s", "\\S", "\\h", "\\v", "\\p")) assertTrue("no $short in JsSpace.CLASS", short !in JsSpace.CLASS)
         val cls = Regex("[${JsSpace.CLASS}]")
         val inClass = mutableListOf<Int>()
         val byIsSpace = mutableListOf<Int>()

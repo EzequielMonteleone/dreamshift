@@ -9,8 +9,9 @@ package dev.taskdesk.mobile
  * while the JVM unit tests stay green). NoUnicodeFlagTest keeps both out of the app's sources.
  */
 object JsSpace {
-    /** For inside a regex character class: `Regex("[${JsSpace.CLASS}]+")`. The JVM's `\s` is `[ \t\n\x0B\f\r]`. */
-    const val CLASS = """\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF"""
+    /** For inside a regex character class: `Regex("[${JsSpace.CLASS}]+")`. No `\s` in it: on the JVM that is ASCII
+     *  only, on a phone (ICU) Unicode White_Space, which also takes U+0085. */
+    const val CLASS = """\t\n\u000B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF"""
 
     /** The same list for one code point. */
     fun isSpace(cp: Int): Boolean =
