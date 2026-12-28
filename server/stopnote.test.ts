@@ -14,6 +14,7 @@ test('stopNote names the requests a Stop ended when a turn goes on with earlier 
   // Any other turn, nothing ended, or the mark rewound away: no note.
   assert.equal(stopNote([says('Run A', true), stop, says('Run B'), a, says('Run C')]), '');
   assert.equal(stopNote([says('Run B'), a, resume]), '');
+  assert.equal(stopNote([says('Run A', true), stop, says('Run B'), a, { kind: 'activity', act: 'stop', text: 'Sent now: the current step was stopped' }, says('Only the server')]), '');
   assert.equal(stopNote([{ ...says('Run A', true), hidden: 'rewound' }, stop, says('Run B')]), '');
   // The last three, each one line.
   const many = named(...['a', 'b', 'c', 'd'.repeat(500)].flatMap((t) => [says(t, true), stop]), says('Lint'), a, resume);

@@ -9,14 +9,14 @@ type Ev = { kind: string; act?: string; text?: string; resume?: boolean; stopped
 
 /** The note for the turn whose message(s) end `events`, or ''. When the turn goes on with earlier work (a `resume`
  *  row: a restart, the end of a usage limit, "Continue where you stopped") or comes right after a Stop, it names the
- *  requests a Stop ended (the last three, one line each). */
+ *  requests a Stop ended (the last three, one line each). "Sent now" (also a `stop` row) ends no request. */
 export function stopNote(events: readonly Ev[]): string {
   const shown = events.filter((e) => !e.hidden);
   let i = shown.length - 1;
   let resumes = false;
   for (; i >= 0 && shown[i].kind === 'user'; i--) resumes ||= !!shown[i].resume;
   let afterStop = false;
-  for (let j = i; j >= 0 && shown[j].kind !== 'user'; j--) afterStop ||= shown[j].kind === 'activity' && shown[j].act === 'stop';
+  for (let j = i; j >= 0 && shown[j].kind !== 'user'; j--) afterStop ||= shown[j].kind === 'activity' && shown[j].act === 'stop' && !!shown[j].text?.startsWith('Stopped');
   if (!resumes && !afterStop) return '';
   const ended = [...new Set(shown.filter((e) => e.kind === 'user' && e.stopped).map((e) => (e.text ?? '').trim().replace(/\s+/g, ' ')))].filter(Boolean);
   if (!ended.length) return '';
