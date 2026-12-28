@@ -19,6 +19,7 @@ import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
 import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 import { endProcess } from './capout.ts';
+import { openNoWait, readUpTo } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
@@ -660,47 +661,25 @@ let hasRg: boolean | null = null;
  *  (Read keeps the whole file even for an offset and a limit). A part of a bigger one comes through Bash. */
 const TOOL_FILE_MAX = 32 * 1024 * 1024;
 
-/** Opens `file` for Read, Write and Edit, the one place that keeps them off named pipes, sockets and devices: the loop
- *  runs inside the service, and opening a pipe waits for its other end, so every task would wait too. The open never
- *  waits (O_NONBLOCK) and what was opened is checked, so nothing can swap the path between a check and the open. A
- *  file, a folder (Node's own EISDIR when read), a link and a missing file keep Node's words; anything else is
- *  "<file> is not a regular file.". A file over `maxBytes` is refused with where to read a part of it. Close the fd when
- *  done. */
-function openToolFile(file: string, flags: number, maxBytes = Infinity): number {
-  const special = () => new Error(`${file} is not a regular file.`);
-  let fd: number;
-  try {
-    fd = fs.openSync(file, flags | fs.constants.O_NONBLOCK);
-  } catch (e) {
-    // A pipe nobody reads, a socket (ENXIO) or a device it may not open is still no regular file.
-    const st = fs.statSync(file, { throwIfNoEntry: false });
-    throw st && !st.isFile() && !st.isDirectory() ? special() : e;
-  }
-  try {
-    const st = fs.fstatSync(fd);
-    if (!st.isFile() && !st.isDirectory()) throw special();
-    const mb = (n: number) => Math.ceil(n / 1024 / 1024);
-    if (st.size > maxBytes) throw new Error(`${file} is ${mb(st.size)} MB: Read and Edit take files up to ${mb(maxBytes)} MB. Read a part of it with Bash (head, tail, sed -n, grep).`);
-    return fd;
-  } catch (e) {
-    fs.closeSync(fd);
-    throw e;
-  }
-}
+const mb = (n: number) => Math.ceil(n / 1024 / 1024);
 
-/** The bytes of `file`, opened with openToolFile, up to TOOL_FILE_MAX. */
+/** The bytes of `file` for Read and Edit, opened with openNoWait (the one place that keeps the file tools off named
+ *  pipes, sockets and devices), up to TOOL_FILE_MAX: a bigger file is refused with how to get at it through Bash. Read
+ *  to the end, not by its size, which procfs and some FUSE files give as 0. */
 function readToolFile(file: string): Buffer {
-  const fd = openToolFile(file, fs.constants.O_RDONLY, TOOL_FILE_MAX);
+  const { fd, size } = openNoWait(file, fs.constants.O_RDONLY);
   try {
-    return fs.readFileSync(fd);
+    const got = size > TOOL_FILE_MAX ? null : readUpTo(fd, TOOL_FILE_MAX, size);
+    if (got && !got.more) return got.bytes;
+    throw new Error(`${file} is ${got ? `over ${mb(TOOL_FILE_MAX)}` : mb(size)} MB: Read and Edit take files up to ${mb(TOOL_FILE_MAX)} MB. Read a part of it with Bash (head, tail, sed -n, grep).`);
   } finally {
     fs.closeSync(fd);
   }
 }
 
-/** Writes `data` as the whole of `file` (made when missing), opened with openToolFile. */
+/** Writes `data` as the whole of `file` (made when missing), opened with openNoWait. */
 function writeToolFile(file: string, data: string) {
-  const fd = openToolFile(file, fs.constants.O_WRONLY | fs.constants.O_CREAT);
+  const { fd } = openNoWait(file, fs.constants.O_WRONLY | fs.constants.O_CREAT);
   try {
     fs.ftruncateSync(fd, 0);
     fs.writeFileSync(fd, data);

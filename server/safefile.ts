@@ -2,4 +2,4 @@
 // end and never blocking, every check on what was opened. The one implementation is kit/lib/safefile.mjs (the kit's
 // own code that runs in the service, such as the PreToolUse hooks, needs it too). Tested in safefile.test.ts.
 
-export { isInside, openSafe, readRepoFile, readSafe, readTextHead, readTextSafe, REPO_FILE_MAX, type Opened, type SafeOpts } from '../kit/lib/safefile.mjs';
+export { isInside, openNoWait, openSafe, OWN_FILE_MAX, readJsonFile, readSafe, readTextHead, readTextSafe, readUpTo, REPO_FILE_MAX, type Opened, type SafeOpts } from '../kit/lib/safefile.mjs';

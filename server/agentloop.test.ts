@@ -10,6 +10,7 @@ import path from 'node:path';
 import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
+import { REPO_FILE_MAX } from './safefile.ts';
 import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-loop-'));
@@ -672,6 +673,24 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
 });
 
+test('hooks: the person\'s own settings are read whole past the repo limit; a settings file that cannot be used leaves a log line', (t) => {
+  const home = fs.mkdtempSync(path.join(dir, 'bighome-'));
+  const repo = path.join(home, 'Source', 'repo');
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude'));
+  const big = (command: string) => JSON.stringify({ pad: 'p'.repeat(REPO_FILE_MAX), hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ command }] }] } });
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), big('mine'));
+  fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), big('theirs'));
+  fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), '{ not json');
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.deepEqual(preToolHooks(repo, home).map((h) => h.command), ['mine']);
+  const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+  assert.equal(lines.length, 2);
+  assert.match(lines.find((l) => l.includes(path.join(repo, '.claude', 'settings.json'))) ?? '', /is left out: more than \d+ bytes/);
+  assert.match(lines.find((l) => l.includes('settings.local.json')) ?? '', /is left out: not JSON/);
+});
+
 test('instructions and hooks: a repo\'s named pipe or link to a device never blocks or fills the service', { skip: process.platform === 'win32' }, () => {
   const home = fs.mkdtempSync(path.join(dir, 'pipehome-'));
   const repo = path.join(home, 'Source', 'repo');
@@ -883,6 +902,10 @@ test('Read and Edit refuse a file too big to hold in the service and say how to 
     await assert.rejects(runBuiltin(tool, { file_path: big, offset: 1, limit: 1, old_string: 'first', new_string: 'x' }, { cwd: dir }), /big\.log is 40 MB: Read and Edit take files up to 32 MB\. Read a part of it with Bash/);
   assert.equal(fs.readFileSync(big).subarray(0, 5).toString(), 'first', 'Edit left it as it was');
   fs.rmSync(big);
+});
+
+test('Read reads a file whose size the system gives as 0 to its end', { skip: process.platform !== 'linux' }, async () => {
+  assert.match((await runBuiltin('Read', { file_path: '/proc/self/status' }, { cwd: dir })).text, /\tName:/);
 });
 
 test('a long command reports the whole omitted count in the text sent to the model', async () => {
