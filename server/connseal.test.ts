@@ -153,6 +153,8 @@ async function approveOn(person: string, lg: ReturnType<typeof sl.getLoginGrant>
   await sl.approveLogin(person, lg.id, tokens, lg.rev, undefined, device === 'phone' ? 'phone' : 'mac', undefined, r.answer, who(device));
   return r.held;
 }
+/** Two minutes pass: every refresh's lease ran out (a device that answered nothing). */
+const leaseEnds = () => sl.sweep(Date.now() + sl.CLAIM_LEASE_MS + 1);
 /** A device answers every later refresh with what it holds. */
 const holding = new Map<string, unknown>();
 sl.onMintEvent((g, change) => {
@@ -315,8 +317,14 @@ test('a device that does not refresh later in the approval: the access ends and 
   await until('the approval ends', () => v.getGrant(g.id)!.state !== 'active', 5000);
   assert.ok(!cs.mintHolds('ann').includes(lg.id), 'then the phone drops it');
   assert.ok(orig > 0);
-  // The sign-in stays held for that refresh until the phone answers (it may still be at the provider), then it is free.
-  assert.ok(sl.answerRemint('ann', lg.id, 'phone', {}) === false);
+  // The sign-in stays held for that refresh (the phone may still be at the provider): an empty answer does not free it,
+  // only its token or the end of the lease.
+  sl.answerRemint('ann', lg.id, 'phone', {});
+  const t2 = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const next = sl.getLoginGrant(v.request({ person: 'ann', taskId: t2.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'drive')!, reason: 'read files' }).linked!)!;
+  await assert.rejects(sl.claimMint('ann', next.id, next.rev, 'phone', 'phone', 'phone', 0), /being finished/);
+  leaseEnds();
+  v.endTaskGrants(t2.id);
 });
 
 test('concurrent askRemint callers all resolve to null when the device times out', async () => {
@@ -335,7 +343,7 @@ test('concurrent askRemint callers all resolve to null when the device times out
   assert.deepEqual(res, [null, null, null]);
   assert.equal(sl.remintWaiting(lg.id), false);
   v.end('ann', g.id);
-  sl.answerRemint('ann', lg.id, 'phone', {});
+  leaseEnds();
 });
 
 test('a denial on the device denies the task request; closing the task request closes the key request', async () => {
@@ -496,6 +504,7 @@ test('a claim whose request ends while the device refreshes keeps the rotated si
   await sl.claimMint('ann', next.id, next.rev, 'mac', who('computer'), macPub, 0);
   for (const x of [t, t2]) v.endTaskGrants(x.id);
   sl.failLogin('ann', next.id, 'gave up', 'mac', undefined, who('computer'));
+  leaseEnds();
 });
 
 test('a refresh that fails on the device ends the request with the reason; nothing is replaced', async () => {
@@ -507,6 +516,7 @@ test('a refresh that fails on the device ends the request with the reason; nothi
   await assert.rejects(approveOn('ann', lg, 'phone'), /sign the connector in again/);
   provider.fail = '';
   sl.failLogin('ann', lg.id, 'invalid_grant: sign in again', 'phone', undefined, 'phone');
+  leaseEnds();
   assert.equal(v.getGrant(g.id)!.state, 'ended');
   assert.equal(JSON.stringify(cs.credItem('ann', 'gmail')!.item.fields), was);
 });
@@ -533,6 +543,7 @@ test('Try again on the phone after a failure asks for the connector again, as of
   let login = sl.getLoginGrant(ask().linked!)!;
   for (let i = 0; i < 5; i++) {
     sl.failLogin('ann', login.id, 'no network', 'phone', undefined, 'phone');
+    leaseEnds();
     login = await tryAgain(login.id);
   }
   await approveOn('ann', login, 'phone');
@@ -542,6 +553,7 @@ test('Try again on the phone after a failure asks for the connector again, as of
   t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const first = ask();
   sl.failLogin('ann', first.linked!, 'no network', 'phone', undefined, 'phone');
+  leaseEnds();
   ask('cid');
   const own = ask();
   await approveOn('ann', await tryAgain(first.linked!), 'phone');
@@ -556,6 +568,7 @@ test('Try again in the app gives the chat its access too; a failed request leave
   const failed = () => _failedApprovals('ann').filter((r) => r.taskId === t.id).map((r) => r.id);
   const login = ask().linked!;
   sl.failLogin('ann', login, 'no network', 'phone', undefined, 'phone');
+  leaseEnds();
   assert.deepEqual(failed(), [login]);
   await approveOn('ann', await tryAgain(login, true), 'phone');
   assert.ok(accessIn(t.id), 'the chat has its access');
@@ -566,6 +579,7 @@ test('Try again in the app gives the chat its access too; a failed request leave
   const onPhone = ask(ms);
   v.fail('ann', onPhone.id, 'no network');
   sl.failLogin('ann', ask().linked!, 'no network', 'phone', undefined, 'phone');
+  leaseEnds();
   ask();
   assert.deepEqual(failed(), [onPhone.id]);
   ask(ms);
@@ -573,6 +587,7 @@ test('Try again in the app gives the chat its access too; a failed request leave
   // A failure that a second try cannot help stays refused, as for a website login (retryLogin).
   const hopeless = ask().linked!;
   sl.failLogin('ann', hopeless, 'item not found', 'phone', undefined, 'phone');
+  leaseEnds();
   await assert.rejects(tryAgain(hopeless, true), /cannot be tried again/);
   v.endTaskGrants(t.id);
 });
@@ -620,6 +635,7 @@ test('a sign-in sealed before (in the vault that asks): its next request moves i
   const t3 = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const g3 = v.request({ person: 'ann', taskId: t3.id, taskTitle: 'z', account: v.kitAccountsOf('ann').find((a) => a.connector === 'drive')!, reason: 'read files too' });
   sl.failLogin('ann', g3.linked!, 'no network', 'phone', undefined, 'phone');
+  leaseEnds();
   await approveOn('ann', lg, 'computer');
   assert.equal(v.accessOf(g.id)!.cred!.minted!.accessToken.startsWith('AT-'), true);
   const now = cs.credItem('ann', 'drive')!;

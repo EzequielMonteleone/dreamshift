@@ -116,7 +116,7 @@ async function onMintMessage(p: string, g: LoginGrant, m: Record<string, unknown
     return;
   }
   if (m.t === 'logins-minted') return void answerRemint(p, g.id, who, m);
-  if (m.t === 'logins-mint-failed' && g.claimedBy === who) return void failLogin(p, g.id, m.error, 'mac', undefined, who);
+  if (m.t === 'logins-mint-failed' && g.claimedBy === who) return void failLogin(p, g.id, m.error, 'mac', undefined, who, m);
 }
 
 /** The Mac's answer (Touch ID there): the opened tokens, or no. Tokens never go into a log. */

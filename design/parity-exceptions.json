@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-28 (#7735, connector name stores): the kit's rename moves and its remove drops what it keeps by a connector's name (gateway login, signins.json, kept tool list, ms365 folder), and the remove route drops a failed sign-in; which devices approve sealed credentials or sign unlinked grants is unchanged on every client."
+    "review": "2026-12-28 (#8514, one holder per sign-in): a claim takes a sealed sign-in over and the older approval's device is never asked to refresh again, on the desktop app, iPhone and Android alike; both phones ask remint-start before a later refresh; unlinked grants and which devices approve sealed credentials are unchanged."
   },
   "interface.approval.sms": {
     "on": [

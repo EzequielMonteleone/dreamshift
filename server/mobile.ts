@@ -44,7 +44,7 @@ import { kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
 import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel, setKeepMac, macKeepNeeds } from './pwstore.ts';
 import { mintHolds } from './connseal.ts';
-import { macSignedKey, failLogin, retryLogin, approveLogin, answerRemint, claimMint, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { macSignedKey, failLogin, retryLogin, approveLogin, answerRemint, startRemint, claimMint, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
 /** The channel id of the person's default computer (the one the phone pairs with), or null. */
 const defaultNode = (person: string | null) => {
@@ -879,9 +879,11 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         return json(res, 200, { grant: { id: g.id, state: g.state }, ...(mint ? { mint } : {}) });
       }
       if (parts.length === 5 && parts[4] === 'minted') return json(res, 200, { ok: answerRemint(person, parts[3], 'phone', body) });
+      // Before a later refresh: only while the server still waits for it (a push or a poll can come late).
+      if (parts.length === 5 && parts[4] === 'remint-start') return json(res, 200, { ok: startRemint(person, parts[3], 'phone') });
       // Face ID passed but the phone could not do it (1Password, the network, the app): ended with why, never denied.
       if (parts.length === 5 && parts[4] === 'fail') {
-        const g = failLogin(person, parts[3], body.error, 'phone', undefined, 'phone');
+        const g = failLogin(person, parts[3], body.error, 'phone', undefined, 'phone', body);
         return json(res, 200, { grant: { id: g.id, state: g.state, error: g.error ?? g.result?.error ?? null }, retry: g.retry !== false && g.kind !== 'change' });
       }
       // The person's "Try again" after a failure: the same request once more (a new id the phone then shows).

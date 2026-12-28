@@ -1185,12 +1185,10 @@ function takeLease(g: LoginGrant, who: string, now = Date.now()) {
   for (const k of keyOf(g)) leases.set(k, { grant: g.id, who, until: now + CLAIM_LEASE_MS });
 }
 /** That device's answer came: the sign-in is free for the next refresh. */
-function endLease(g: LoginGrant, who: string) {
+function endLease(g: LoginGrant, who?: string) {
   let ended = false;
-  for (const k of keyOf(g)) {
-    const l = leases.get(k);
-    if (l?.grant === g.id && l.who === who) (leases.delete(k), (ended = true));
-  }
+  // Every place it was taken on, also the one a move left (signinOf now names only where it went).
+  for (const [k, l] of leases) if (l.grant === g.id && (who === undefined || l.who === who)) (leases.delete(k), (ended = true));
   // Its own channel: waking the request itself would end a call's wait for its decision (waitForLogin) early.
   if (ended) wake(`lease:${g.id}`);
 }
@@ -1203,6 +1201,10 @@ function busyFor(g: LoginGrant, who: string | undefined, now = Date.now()): stri
   }
   const mine = signinOf(g);
   return load().grants.find((x) => x.id !== g.id && x.person === g.person && writing.has(x.id) && signinOf(x).some((k) => mine.includes(k)))?.id;
+}
+/** Whether any refresh of the sign-in runs now, this request's own included. */
+function leased(g: LoginGrant, now = Date.now()): boolean {
+  return keyOf(g).some((k) => (leases.get(k)?.until ?? 0) > now);
 }
 function takeOver(g: LoginGrant, who: string) {
   const before = new Set<string>();
@@ -1279,6 +1281,9 @@ export async function holdSignin<T>(grantId: string, fn: () => Promise<T>): Prom
   } finally {
     writing.delete(grantId);
     wake(grantId);
+    // A "Fills at once" request kept its lease for this write-back (approveLogin).
+    const g = getLoginGrant(grantId);
+    if (g?.mint?.reveal) endLease(g);
     wake(`lease:${grantId}`);
   }
 }
@@ -1304,14 +1309,26 @@ export function readMinted(body: unknown, now = Date.now()): Minted {
     if (!Number.isFinite(exp) || exp <= now || exp > now + 25 * 3600_000) throw new Error('The access token has no sensible end.');
     out.minted = { accessToken: m.accessToken, expiresAt: exp, ...(typeof m.scope === 'string' && m.scope.length < 4000 ? { scope: m.scope } : {}), ...(typeof m.account === 'string' && m.account.length < 200 ? { account: m.account } : {}) };
   }
-  if (b.resealed !== undefined) {
-    const r = b.resealed as Sealed;
-    if (!r || r.v !== 2 || typeof r.epk !== 'string' || typeof r.box !== 'string' || typeof r.kid !== 'string' || r.box.length > 400_000) throw new Error('The resealed sign-in is not a sealed box.');
-    out.resealed = { v: 2, epk: r.epk, box: r.box, kid: r.kid };
-  }
+  if (b.resealed !== undefined) out.resealed = sealedBox(b.resealed);
   if (typeof b.def === 'string' && /^[a-f0-9]{8,64}$/.test(b.def)) out.def = b.def;
   if (!out.minted && !out.revealed) throw new Error('The device sent nothing.');
   return out;
+}
+
+function sealedBox(x: unknown): Sealed {
+  const r = x as Sealed;
+  if (!r || r.v !== 2 || typeof r.epk !== 'string' || typeof r.box !== 'string' || typeof r.kid !== 'string' || r.box.length > 400_000) throw new Error('The resealed sign-in is not a sealed box.');
+  return { v: 2, epk: r.epk, box: r.box, kid: r.kid };
+}
+/** The sign-in a device sealed again, read on its own: an answer whose access token is refused (a clock far off)
+ *  still brings the provider's new refresh token. */
+function resealedOf(body: unknown): Sealed | undefined {
+  try {
+    const r = (body as { resealed?: unknown } | null)?.resealed;
+    return r === undefined ? undefined : sealedBox(r);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Why an answer without a mint is refused (an app from before the device minted). */
@@ -1332,7 +1349,7 @@ export function askRemint(grantId: string, ms = REMINT_MS): Promise<Minted | nul
   const had = remints.get(grantId);
   // Taken over by a newer approval of the sign-in (its device may hold a refresh token used since), or another
   // refresh of it runs: this approval asks the person again.
-  if (!had && (!holdsSignin(g) || busyFor(g, g.claimedBy))) return Promise.resolve(null);
+  if (!had && (!holdsSignin(g) || leased(g) || busyFor(g, g.claimedBy))) return Promise.resolve(null);
   if (!had) takeLease(g, g.claimedBy);
   if (had) return new Promise((resolve) => {
     const prev = had.resolve;
@@ -1344,6 +1361,7 @@ export function askRemint(grantId: string, ms = REMINT_MS): Promise<Minted | nul
       timer: setTimeout(() => {
         if (remints.get(grantId) !== entry) return;
         remints.delete(grantId);
+        started.delete(grantId);
         entry.resolve(null);
       }, ms),
     };
@@ -1354,6 +1372,21 @@ export function askRemint(grantId: string, ms = REMINT_MS): Promise<Minted | nul
 }
 /** Whether a refresh waits for this device's answer (the phone's view shows it). */
 export const remintWaiting = (grantId: string) => remints.has(grantId);
+
+/** Refreshes a device started (`startRemint`): each ask once. */
+const started = new Set<string>();
+/**
+ * A phone asks before it refreshes for a later ask (a push or a poll can come late, after the ask was answered): true
+ * only once per ask, while the server still waits for this device, it still holds the sign-in and the refresh's lease
+ * is its own. So a late push never makes a refresh no lease covers.
+ */
+export function startRemint(person: string, grantId: string, who: string): boolean {
+  const g = getLoginGrant(grantId);
+  if (!g?.mint || g.person !== person || g.claimedBy !== who || !remints.has(grantId) || started.has(grantId)) return false;
+  if (!holdsSignin(g, who) || busyFor(g, who) || !leased(g)) return false;
+  started.add(grantId);
+  return true;
+}
 
 /** The approving device's answer to `askRemint`: only from that device. One that comes after the wait still brings
  *  its rotated sign-in (`keepResealed`) and ends its refresh. */
@@ -1366,13 +1399,17 @@ export function answerRemint(person: string, grantId: string, who: string, body:
   } catch {
     m = null;
   }
-  if (m?.resealed) keepResealed(g, who, m.resealed);
+  const resealed = resealedOf(body);
+  if (resealed) keepResealed(g, who, resealed);
   if (m) delete m.resealed;
-  endLease(g, who);
+  // Only an answer with a token ends the refresh: an empty one (nothing held, a send that failed) may come while an
+  // earlier refresh of it is still at the provider, so its lease runs out instead.
+  if (m?.minted) endLease(g, who);
   const w = remints.get(grantId);
   if (!w) return false;
   clearTimeout(w.timer);
   remints.delete(grantId);
+  started.delete(grantId);
   w.resolve(m?.minted ? m : null);
   return true;
 }
@@ -1668,14 +1705,11 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     // the provider may have rotated the refresh token already, so its new sign-in is kept at once, and its refresh is
     // over. Nothing else of a late answer counts.
     if (who && g.claimedBy === who) {
-      let first: Minted | null = null;
-      try {
-        first = readMinted(mintBody);
-      } catch {
-        first = null;
-      }
-      if (first?.resealed) keepResealed(g, who, first.resealed);
-      endLease(g, who);
+      const resealed = resealedOf(mintBody);
+      if (resealed) keepResealed(g, who, resealed);
+      // "Fills at once" keeps it until its write-back ends (holdSignin in connseal.ts finishUnseal), so no claim comes
+      // between the answer and the kit taking the sign-in.
+      if (!g.mint.reveal) endLease(g, who);
     }
     if (g.state !== 'approving' || !who || g.claimedBy !== who) throw new Error(g.state === 'approving' ? 'Approved on another device.' : `This request is ${g.state} already.`);
     let m: Minted;
@@ -1921,11 +1955,13 @@ export function pausedNote(person: string, slugs: string[], now = Date.now()): s
 
 /** The device could not do what the person approved (Face ID passed; 1Password, the network or the app failed): the
  *  request ends with the reason, it is not denied, and the agent may ask again. A rate limit pauses its vaults. */
-export function failLogin(person: string, grantId: string, error: unknown, by: 'phone' | 'mac' = 'phone', now = Date.now(), who?: string): LoginGrant {
+export function failLogin(person: string, grantId: string, error: unknown, by: 'phone' | 'mac' = 'phone', now = Date.now(), who?: string, body?: unknown): LoginGrant {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
-  // The claiming device gave up: its refresh is over.
-  if (g.mint && who && g.claimedBy === who) endLease(g, who);
+  // The claiming device gave up. Its refresh may have reached the provider (a send that failed after it): a rotated
+  // sign-in it sends along is kept, and its lease runs out rather than ending now.
+  const resealed = g.mint && who && g.claimedBy === who ? resealedOf(body) : undefined;
+  if (resealed) keepResealed(g, who!, resealed);
   // A mint request fails after its claim (the device's refresh failed).
   if (g.state !== 'pending' && !(g.mint && g.state === 'approving')) return g;
   const slugs = g.kind === 'change' && g.change ? [g.change.vault] : g.vaults;

@@ -457,6 +457,8 @@ export function mintHolds(person: string): string[] {
  * time: the approval then ends, so the task's next call asks again.
  */
 export async function remintFor(g: Grant): Promise<boolean> {
+  // An approval that ended (a late MINT_NEEDED) asks no device: one refresh of it may still be at the provider.
+  if (g.state !== 'active') return false;
   const lg = g.linked ? getLoginGrant(g.linked) : undefined;
   const m = lg?.mint ? await askRemint(lg.id) : null;
   if (!lg || !m?.minted) {

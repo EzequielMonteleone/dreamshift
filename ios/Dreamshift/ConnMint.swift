@@ -275,6 +275,15 @@ enum ConnMint {
         oldServer && now < claimMintCompatUntil
     }
 
+    /// Whether a later refresh may run, from the server's answer to `remint-start` (server/mobile.ts): only while it
+    /// still waits for it. A server from before the check (404) refreshes as before until the same date.
+    /// The cases are `remintStart` in web/connmint.cases.json.
+    static func remintStart(status: Int?, ok: Bool?, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool {
+        // COMPAT-UNTIL 2027-06-30: the 404 branch goes once no server older than the start check runs.
+        if status == 404 { return now < claimMintCompatUntil }
+        return status == 200 && ok == true
+    }
+
     /// The bundle with the new refresh token in its mint part. `clear` (an older server, `clearRotate`): also in place
     /// of the old one wherever it holds it in the clear, the OAuth entry, a Google token file, the one entry of a plain
     /// Microsoft cache that had it (a second account's stays). Port of electron/connmint.cjs rotate.
@@ -459,12 +468,39 @@ actor MintHolder {
             _ = try? await api.send("/api/vault/logins/\(id)/minted", method: "POST", body: [:], timeout: 20)
             return
         }
+        // A push or a poll can come after the server stopped waiting (answered, taken over by another approval): then
+        // a refresh here would use a refresh token another device may have rotated since. Only the server knows.
+        guard await Self.mayStart(id: id, api: api) else { return }
+        let ans: [String: Any]
         do {
-            let ans = try await ConnMint.mintHeld(entry.held)
-            _ = try await api.send("/api/vault/logins/\(id)/minted", method: "POST", body: ans, timeout: 30)
+            ans = try await ConnMint.mintHeld(entry.held)
         } catch {
             entries.removeValue(forKey: id)
             _ = try? await api.send("/api/vault/logins/\(id)/minted", method: "POST", body: [:], timeout: 20)
+            return
+        }
+        // The provider may have rotated the refresh token: the answer carries the only copy, so it is sent again on a
+        // network error, never replaced by an empty one.
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000) }
+            do {
+                _ = try await api.send("/api/vault/logins/\(id)/minted", method: "POST", body: ans, timeout: 30)
+                return
+            } catch let APIError.http(code, _) where code > 0 && code < 500 {
+                return
+            } catch {}
+        }
+    }
+
+    private static func mayStart(id: String, api: API) async -> Bool {
+        do {
+            let d = try await api.send("/api/vault/logins/\(id)/remint-start", method: "POST", body: [:], timeout: 20)
+            let ok = (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["ok"] as? Bool
+            return ConnMint.remintStart(status: 200, ok: ok)
+        } catch let APIError.http(code, _) {
+            return ConnMint.remintStart(status: code, ok: nil)
+        } catch {
+            return ConnMint.remintStart(status: nil, ok: nil)
         }
     }
 }
