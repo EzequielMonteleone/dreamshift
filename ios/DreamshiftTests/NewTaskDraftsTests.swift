@@ -55,7 +55,8 @@ final class NewTaskDraftsTests: XCTestCase {
                 places = c.contains(.places) ? .some(try c.decodeIfPresent([P].self, forKey: .places)) : nil
             }
         }
-        struct F: Decodable { var places: [P]; var cases: [C] }
+        struct B: Decodable { var name: String; var picked: String?; var last: String; var opened: String; var later: String; var want: String }
+        struct F: Decodable { var places: [P]; var cases: [C]; var back: [B] }
         let url = try XCTUnwrap(Bundle(for: NewTaskDraftsTests.self).url(forResource: "draftplace.cases", withExtension: "json"))
         let f = try JSONDecoder().decode(F.self, from: Data(contentsOf: url))
         XCTAssertGreaterThan(f.cases.count, 5)
@@ -63,6 +64,12 @@ final class NewTaskDraftsTests: XCTestCase {
             // Absent: the file's list; null: not loaded (the phone's empty list).
             let list = (c.places ?? f.places) ?? []
             XCTAssertEqual(DraftPlace.pick(c.picked, last: c.last, places: list.map { ($0.id, $0.default == true) }), c.want, c.name)
+        }
+        // Back keeps only the pick (NewTaskView's pickedPlace): the reopened draft follows the rule.
+        let all = f.places.map { ($0.id, $0.default == true) }
+        for b in f.back {
+            XCTAssertEqual(DraftPlace.pick(b.picked, last: b.last, places: all), b.opened, b.name)
+            XCTAssertEqual(DraftPlace.pick(b.picked, last: b.later, places: all), b.want, b.name)
         }
     }
 }

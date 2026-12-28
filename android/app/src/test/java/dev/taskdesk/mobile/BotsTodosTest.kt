@@ -115,6 +115,13 @@ class BotsTodosTest {
             assertEquals(c["name"]!!.jsonPrimitive.content, c["want"]?.jsonPrimitive?.contentOrNull,
                 NewTaskRules.place(c["picked"]?.jsonPrimitive?.contentOrNull, c["last"]?.jsonPrimitive?.contentOrNull, places))
         }
+        // Back keeps only the pick (NewTaskScreen's `picked`): the reopened draft follows the rule.
+        val all = list(file["places"]!!)
+        for (b in file["back"]!!.jsonArray.map { it.jsonObject }) {
+            fun s(k: String) = b[k]?.jsonPrimitive?.contentOrNull
+            assertEquals(s("name"), s("opened"), NewTaskRules.place(s("picked"), s("last"), all))
+            assertEquals(s("name"), s("want"), NewTaskRules.place(s("picked"), s("later"), all))
+        }
     }
 
     /** #1106: the chat of a new task reads before its create reached the server; that 404 is no error line. */

@@ -161,6 +161,9 @@ fun NewTaskScreen(
     // "auto": Dreamshift picks the folder from the task, or makes a new one. The default for every new task.
     var cwd by rememberSaveable { mutableStateOf(shared?.folder ?: NewTask.AUTO) }
     var place by rememberSaveable { mutableStateOf(shared?.place) }
+    // The person's own pick (Runs on, or the draft's): Back keeps only this, never the place worked out from the last
+    // chat or the default (NewTaskRules.place; web NewSession saves its `place` state the same way).
+    var picked by rememberSaveable { mutableStateOf(shared?.place) }
     // Developer off: what is sent, whatever was picked before the switch went off.
     val sendCwd = if (developer) cwd else NewTask.AUTO
     val sendModel = if (developer) model else ""
@@ -169,9 +172,9 @@ fun NewTaskScreen(
     var incognito by rememberSaveable { mutableStateOf(false) }
     val isIncognito = incognito && incognitoOn
     // The draft's place, else the last chat's, else the default (NewTaskRules.place, web/draftplace.cases.json).
-    LaunchedEffect(places) { place = NewTaskRules.place(place, lastPlace, places.map { it.id to it.default }) }
+    LaunchedEffect(places) { place = NewTaskRules.place(picked, lastPlace, places.map { it.id to it.default }) }
     // Back keeps the folder and computer picked here with the draft (iPhone WaitingDraft.back); incognito keeps none.
-    val leave = { onBack(prompt, files, cwd.takeIf { !isIncognito }, place.takeIf { !isIncognito }) }
+    val leave = { onBack(prompt, files, cwd.takeIf { !isIncognito }, picked.takeIf { !isIncognito }) }
     androidx.activity.compose.BackHandler { leave() }
     var hire by rememberSaveable { mutableStateOf(false) }
     if (hire && hireApi != null) HireBot(hireApi, bots, prompt, { hire = false }) { hire = false; onOpenTask(it) }
@@ -334,7 +337,7 @@ fun NewTaskScreen(
                     if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Dreamshift picks the folder from the chat, or makes a new one."),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                 ) else Text(cwd, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "", icon = { id -> PlaceIcon(places.firstOrNull { it.id == id }) }) { place = it }
+                if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "", icon = { id -> PlaceIcon(places.firstOrNull { it.id == id }) }) { place = it; picked = it }
                 else if (loading) Skeleton(height = 56.dp, radius = 4.dp)
                 ModelField(model, traits, models, providers) { picking = true }
             }

@@ -136,4 +136,9 @@ test('startDraft: a start back under New task keeps only what came with it', () 
 test('where a New chat runs: every case of web/draftplace.cases.json (the phones run them too)', () => {
   const file = JSON.parse(readFileSync(new URL('./draftplace.cases.json', import.meta.url), 'utf8')) as { places: { id: string; default?: boolean }[]; cases: { name: string; picked: string | null; last: string | null; places?: { id: string; default?: boolean }[] | null; want: string | null }[] };
   for (const c of file.cases) assert.equal(draftPlace(c.picked, c.last, c.places === undefined ? file.places : c.places), c.want, c.name);
+  // Back keeps the pick (NewSession saves its `place` state, never `placeId`): the reopened draft follows the rule.
+  for (const c of (file as unknown as { back: { name: string; picked: string | null; last: string; opened: string; later: string; want: string }[] }).back) {
+    assert.equal(draftPlace(c.picked, c.last, file.places), c.opened, c.name);
+    assert.equal(draftPlace(c.picked, c.later, file.places), c.want, c.name);
+  }
 });
