@@ -494,24 +494,6 @@ function acpEditStats(u: Record<string, unknown>, input: Record<string, unknown>
   return before === undefined || after === undefined ? {} : editStats(before, after);
 }
 
-/** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
-/** The note before the next message of a resumed ACP session whose last turn the person stopped. An agent keeps the
- *  stopped request in its session (OpenCode), and without it the next turn first ran that request again (#5785). */
-export const AFTER_STOP_NOTE = '(The person pressed Stop during your previous answer, so that request has ended. Do not go back to it unless the message below asks for it.)';
-
-/** Whether the turn before the current message(s) ended with the person's Stop: reading back from the end, past the
- *  current messages, a Stop row comes before any earlier message of the person. */
-export function stoppedLastTurn(events: { kind: string; act?: string }[]): boolean {
-  let i = events.length - 1;
-  while (i >= 0 && events[i].kind === 'user') i--;
-  for (; i >= 0; i--) {
-    const e = events[i];
-    if (e.kind === 'activity' && e.act === 'stop') return true;
-    if (e.kind === 'user') return false;
-  }
-  return false;
-}
-
 /** Gemini CLI and Qwen Code name an MCP tool only in its title: "report_done (taskdesk MCP Server)", Qwen with
  *  ": <arguments>" after it. The row then reads like any MCP tool's, not the raw title. */
 export function mcpFromTitle(title: string): { server: string; tool: string } | null {
@@ -519,6 +501,7 @@ export function mcpFromTitle(title: string): { server: string; tool: string } | 
   return m ? { server: m[2], tool: m[1] } : null;
 }
 
+/** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
   // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
   const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);

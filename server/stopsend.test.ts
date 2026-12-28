@@ -179,7 +179,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, resumeStopped } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -206,6 +206,8 @@ function reads(engine: Engine, unit: string, k: number): string[] {
   return fs.readFileSync(f, 'utf8').trim().split('\n').filter((l) => l.startsWith('read:')).map((l) => l.slice('read:'.length));
 }
 /** Every message the task's sessions read, in order. */
+/** A read without the stop note's fixed sentence (stopnote.ts): the requests it names, then the message. */
+const withoutStopNote = (r: string) => r.replace(/^\(Stop was pressed on these requests[^:]*:\s*/, '').replace(/\s+/g, ' ');
 const allReads = (engine: Engine, unit: string) => [0, 1, 2, 3].flatMap((k) => reads(engine, unit, k));
 const sessions = (engine: Engine, unit: string) => fs.readdirSync(log).filter((f) => new RegExp(`^${unit}\\.${engine === 'codex' ? 'codex\\.' : ''}\\d+\\.${engine === 'codex' ? 'start' : 'events'}$`).test(f)).length;
 const stoppedRows = (id: string) => store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
@@ -241,9 +243,22 @@ describe('a message after Stop', { concurrency: true }, () => {
       stop(id);
       await send(id, 'do X instead', 'continue', 'person', undefined, SAM);
       assert.equal(isRunning(id), true, 'the stopped turn still shuts down');
-      // Then: the next session reads the message, after the Stopped row, and the task works again.
+      // Then: the next session reads the message, after the Stopped row, and the task works again. Each engine first
+      // hears that the stopped request ended (stopnote.ts, #5785).
       await until('the agent read "do X instead"', () => reads(engine, unit, 1).length > 0);
-      assert.deepEqual({ read: reads(engine, unit, 1), stopped: stoppedRows(id), status: store.getTask(id)?.status }, { read: ['do X instead'], stopped: 1, status: 'working' });
+      assert.deepEqual({ read: reads(engine, unit, 1).map(withoutStopNote), stopped: stoppedRows(id), status: store.getTask(id)?.status }, { read: ['- start the long job) do X instead'], stopped: 1, status: 'working' });
+      await finish(engine, id, unit);
+    });
+
+    test(`${engine}: Resume after Stop goes on with the stopped request, without the stop note`, async () => {
+      const { id, unit } = await working(engine);
+      stop(id);
+      await until('the stopped turn ended', () => !isRunning(id));
+      // When: Resume (routes/tasks.ts action resume).
+      resumeStopped(id);
+      void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
+      await until('the agent read "Continue."', () => reads(engine, unit, 1).length > 0);
+      assert.deepEqual(reads(engine, unit, 1), ['Continue.']);
       await finish(engine, id, unit);
     });
 
@@ -294,8 +309,8 @@ describe('a message after Stop', { concurrency: true }, () => {
       // Then
       await until('the agent read "do X instead"', () => reads(engine, unit, 1).length > 0);
       assert.deepEqual(
-        { read: reads(engine, unit, 1), stopped: stoppedRows(id), errors: store.getEvents(id).filter((e) => e.kind === 'error').length },
-        { read: ['do X instead'], stopped: 1, errors: 0 },
+        { read: reads(engine, unit, 1).map(withoutStopNote), stopped: stoppedRows(id), errors: store.getEvents(id).filter((e) => e.kind === 'error').length },
+        { read: ['- start the long job) do X instead'], stopped: 1, errors: 0 },
       );
       await finish(engine, id, unit);
     });

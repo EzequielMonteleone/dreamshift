@@ -10,6 +10,8 @@ paths:
   - "server/sessionhandover.ts"
   - "server/decision.ts"
   - "server/questionrestart.test.ts"
+  - "server/stopnote.ts"
+  - "server/stopnote.test.ts"
   - "server/toolcalls.ts"
   - "server/stderrtail.ts"
   - "server/turnfailure.ts"
@@ -34,6 +36,8 @@ Only `ask_user`, `report_done` and `run_input` are always in a Claude session's 
 A fresh scheduled run (`WorkflowJob.fresh`) that ends with its own card still open goes into `Task.freshCards`, a list, not a single slot: two fresh runs can overlap (a second one fires while the first's card is still unanswered), and each card's answer must reach the run that asked it, not the task's cold session. `freshCardFor`/`withoutFreshCard` find and remove one run's entry by its card's `freshSession`, leaving the others in place; tested in `freshcards.test.ts`.
 
 A question turn (the person asked something, an Explain click on a card option, a message in mode `wait`: `Run.before`/`asked`/`askedIds`, `Run.mode`) is kept on the task too, `Task.questionTurn` (`questionTurnOf`): written when a turn starts, written again when a message changes the running turn (an order, a Submit on a card with several questions: `keepQuestionTurn`), cleared when it settles, internal (`publictask.ts`). A restart that cuts such a turn off resumes it as one (`resumeAfterRestart`, in its mode, the run's fields through `resumedQuestions`), so it ends as it would have: back where the task was, a card still open, no orchestrator. Test: `questionrestart.test.ts`.
+
+A request the person ended with Stop stays in the agent's session as if unfinished. When a Stop ends a turn, `markStopped` marks the last request the agent had read (`stopped` on its user row; also when the turn only went on with it after a restart; a turn whose engine read nothing marks none, its message stays Queued, #8168); Resume takes the mark back (`resumeStopped`). `runTurn` puts one note in front of the message for every engine (Claude Code, Codex, the ACP agents, the own loop; `stopNote` in `stopnote.ts`) when the turn goes on with earlier work (a `resume` row: the restart's note, "Continue where you stopped") or comes right after a Stop: it names the marked requests (the last three) and says not to go back to them unless the message asks. Without it the next turn after a Stop ran the request again (#5785, OpenCode) and so did the restart's "continue" (#7435). Slash commands and `/compact` get no note; incognito chats get it too (the person's own words and one fixed sentence). Tests: `stopnote.test.ts`, `questionrestart.test.ts`, `stopsend.test.ts`.
 
 A turn that found no usable Claude account (multiplayer, all at their limit or broken: `NO_ACCOUNT`, `unreadTurn`) started no session, so the agent read none of its messages. Its message (the person's words with the card note of `markAnswered`, kept notes) and the ones that came meanwhile go to `Task.unread` (`keepUnread` in `settleTurn`); the card is answered at once. The next turn (the resume after the limit, "Continue where you stopped", or the person's next message) puts them first in its message and links their chat events (`runTurn`); a slash command or an Explain click takes none: they stay in `Task.unread`, "Queued", for the next turn that reads them, also when the command fails or is stopped, and its end starts no turn for them. Tests: `runner.test.ts`, `stopsend.test.ts`.
 
