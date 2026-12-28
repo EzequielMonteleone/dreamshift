@@ -77,6 +77,27 @@ test('words that only look like a prefix pass: prose with sk- and xoxo', () => {
   assert.equal(secretIn(j('sk-', 'Ab3_Cd4-Ef5_Gh6-Ij7_Kl')), 'an API key')
 })
 
+test('OpenAI keys without a digit early on are still masked and refused', () => {
+  // Random keys can hold no digit in their first 40 characters: the sub-prefix or a capital letter still names them.
+  for (const key of [
+    j('sk-', 'proj-', 'abcdefghij_klmnopqrst-uvwxyzabcd_efghijklmn-opqrstuvwx'),
+    j('sk-', 'svcacct-', 'abcdefghij_klmnopqrst-uvwxyzabcd_efghijklmn-opqrstuvwx'),
+    j('sk-', 'admin-', 'abcdefghij_klmnopqrst-uvwxyzabcd_efghijklmn-opqrstuvwx'),
+    j('sk-', 'abcdefghijKLMNOPqrstuvwxyzABCDEFghijklmnopqrstuvwx'),
+  ]) {
+    assert.equal(`key ${key}`.replace(keyPattern('any'), '[hidden]'), 'key [hidden]', key)
+    assert.equal(keyIn(key), 'an API key', key)
+    assert.equal(secretIn(`use ${key}`), 'an API key', key)
+  }
+})
+
+test('a Slack token cut before its second hyphen is still masked', () => {
+  const cut = j('xoxb', '-1234567')
+  assert.equal(`token ${cut}`.replace(keyPattern('any'), '[hidden]'), 'token [hidden]')
+  assert.equal(keyIn(cut), null)
+  assert.equal(j('xoxo', '-hugs').replace(keyPattern('any'), '[hidden]'), j('xoxo', '-hugs'))
+})
+
 test('a key cut short is masked; the checks that refuse or report one let it and placeholders pass', () => {
   for (const cut of [j('sk-ant-', 'oat01-abc'), j('xoxp', '-99-zz'), j('ghp', '_', 'Q'.repeat(24)), j('ya29', '.', 'abcdefghijkl')]) {
     assert.equal(`key ${cut}`.replace(keyPattern('any'), '[hidden]'), 'key [hidden]', cut)
