@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
-import { marked, type Token, type Tokens } from 'marked';
+import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
-import { calloutOf, linkLine, linkPlace, quoteCopy, siteOf } from './cardparts.ts';
+import { calloutOf, linkLine, linkPlace, quoteCopy, quoteSources, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { agoShort } from './ago.ts';
 import { appPage } from './links.ts';
@@ -87,8 +87,9 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
   const btn = target.closest('.code-copy');
   if (btn) {
     // A code block's button sits in its <pre>; a copy line's button sits in its .copy-line (no <pre> there).
-    // A card's quote (a text to send): what its Markdown says (`quoteCopy`, set by cardParts), not what it shows.
-    const quote = btn.closest('.card-quote');
+    // A card's quote (a text to send): what its Markdown says (`quoteCopy`, set by cardParts), not what it shows. Only
+    // the quote's own button: a code block or a copy line inside the quote copies itself.
+    const quote = btn.parentElement?.classList.contains('card-quote') ? btn.parentElement : null;
     if (quote) {
       void navigator.clipboard.writeText(quote.getAttribute('data-copy') ?? '').then(() => flash(btn, tr('Copy')));
       return;
@@ -207,35 +208,10 @@ function splitLoneLines(el: Element) {
   else el.replaceChildren(...paras);
 }
 
-/** The Markdown of each outermost quote in `md`, in the order the HTML has them. */
-function quoteSources(md: string): (string | null)[] {
-  const out: (string | null)[] = [];
-  const walk = (tokens: Token[]) => {
-    for (const t of tokens) {
-      if (t.type === 'blockquote') out.push((t as Tokens.Blockquote).text);
-      // A <blockquote> written as HTML is a quote on screen too, without Markdown of its own: it keeps its place in the
-      // list (null: Copy writes its text), so every later quote still gets its own Markdown.
-      else if (t.type === 'html') out.push(...Array<null>(htmlQuotes(t.raw)).fill(null));
-      else if ('items' in t) walk((t as Tokens.List).items);
-      else if ('tokens' in t && t.tokens) walk(t.tokens);
-    }
-  };
-  walk(marked.lexer(md));
-  return out;
-}
-
-/** How many outermost <blockquote> elements a piece of HTML makes. */
-function htmlQuotes(html: string): number {
-  if (!/<blockquote/i.test(html)) return 0;
-  const tpl = document.createElement('template');
-  tpl.innerHTML = html;
-  return tpl.content.querySelectorAll('blockquote').length - tpl.content.querySelectorAll('blockquote blockquote').length;
-}
-
 function cardParts(frag: DocumentFragment, md: string) {
   for (const el of frag.querySelectorAll('p, li')) splitLoneLines(el);
   for (const ol of frag.querySelectorAll('ol')) if (!ol.parentElement?.closest('ol, ul')) ol.classList.add('card-steps');
-  const sources = quoteSources(md);
+  const sources = quoteSources(marked.lexer(md));
   const quotes = [...frag.querySelectorAll('blockquote')].filter((q) => !q.parentElement?.closest('blockquote'));
   for (const [i, q] of quotes.entries()) {
     const source = sources[i] ?? q.textContent ?? '';

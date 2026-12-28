@@ -131,15 +131,33 @@ enum CardParts {
         return out
     }
 
-    /// In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address, an escaped
-    /// sign (web/cardparts.ts `QUOTE_PARTS`).
-    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?://[^\s<>`]+)>|((?:https?://|www\.)[^\s<>`]+)|\\([!-/:-@\[-`{-~])"#)
+    /// In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address (it ends at
+    /// punctuation outside ASCII, `urlChar` of web/urlfind.ts), an escaped sign (web/cardparts.ts `QUOTE_PARTS`). The
+    /// spaces are the web's `\s` (ICU's leaves out the vertical tab and U+FEFF).
+    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?://[^\s<>`]+)>|((?:https?://|www\.)(?:(?![\s\x{0B}\x{FEFF}<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])"#)
     private static let fence = try! NSRegularExpression(pattern: #"^ {0,3}(`{3,}|~{3,})"#)
-    private static let listMark = try! NSRegularExpression(pattern: #"^(\s*)(?:[*+-]|(\d{1,9}[.)]))\s+"#)
+    /// A list's mark and the spaces or tabs after it (a no-break space is text).
+    private static let listMark = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+"#)
+    private static let held = try! NSRegularExpression(pattern: #"\x{1}(\d+)\x{1}"#)
+
+    /// A bare address in Markdown without the signs after it that are not part of it (web/urlfind.ts `urlEnd`, its
+    /// Markdown form): `.,;:!?`, a quote, `*`, a backtick, `_`, `~`, a `)` or `]` without its opening one, and an
+    /// apostrophe right after the host with all after it.
+    static func linkEnd(_ address: String) -> String {
+        var url = address.replacingOccurrences(of: #"(?is)^([a-z][A-Za-z0-9_+.-]*://[^/?#']*)'.*$"#, with: "$1", options: .regularExpression)
+        while let last = url.last {
+            if ".,;:!?'\"*`_~".contains(last) { url.removeLast() }
+            else if last == ")", url.filter({ $0 == "(" }).count < url.filter({ $0 == ")" }).count { url.removeLast() }
+            else if last == "]", url.filter({ $0 == "[" }).count < url.filter({ $0 == "]" }).count { url.removeLast() }
+            else { break }
+        }
+        return url
+    }
 
     /// What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`unmarkedLine`),
-    /// every link as its whole address, a list item with its mark and a code block's lines as written (web/cardparts.ts
-    /// `quoteCopy`, the "quoteCopy" cases of web/cardparts.cases.json).
+    /// every link as its whole address (a bare one ends as in the chat, `linkEnd`), a list item with its mark and indent
+    /// and a code block's lines as written (web/cardparts.ts `quoteCopy`, the "quoteCopy" cases of
+    /// web/cardparts.cases.json). An address or an escaped sign waits as U+0001<n>U+0001 while the marks go.
     static func quoteCopy(_ md: String) -> String {
         func group(_ m: NSTextCheckingResult, _ i: Int, _ ns: NSString) -> String? {
             m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i))
@@ -157,21 +175,58 @@ enum CardParts {
             if let f { open = f; continue }
             let list = listMark.firstMatch(in: line, range: all)
             let rest = list.map { ns.substring(from: $0.range.length) } ?? line
-            // An address or an escaped sign goes in as a code span, which noMarks keeps as it is (a `_` or `*` in it stays).
             let rs = rest as NSString
+            var kept: [String] = []
+            func hold(_ s: String) -> String { kept.append(s); return "\u{1}\(kept.count - 1)\u{1}" }
             var text = ""
             var at = 0
             for m in quoteParts.matches(in: rest, range: NSRange(location: 0, length: rs.length)) {
                 text += rs.substring(with: NSRange(location: at, length: m.range.location - at))
                 if let code = group(m, 1, rs) { text += code }
-                else if let sign = group(m, 6, rs) { text += sign == "`" ? sign : "`" + sign + "`" }
-                else { text += "`" + (group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? group(m, 5, rs) ?? "") + "`" }
+                else if let sign = group(m, 6, rs) { text += hold(sign) }
+                else if let bare = group(m, 5, rs) { let url = linkEnd(bare); text += hold(url) + String(bare.dropFirst(url.count)) }
+                else { text += hold(group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? "") }
                 at = m.range.location + m.range.length
             }
-            text = (text + rs.substring(from: at)).unmarkedLine
-            if let list { lines.append((group(list, 1, ns) ?? "") + (group(list, 2, ns) ?? "-") + " " + text) } else { lines.append(text) }
+            let plain = (text + rs.substring(from: at)).unmarkedLine as NSString
+            var out = ""
+            var from = 0
+            for m in held.matches(in: plain as String, range: NSRange(location: 0, length: plain.length)) {
+                out += plain.substring(with: NSRange(location: from, length: m.range.location - from))
+                let n = Int(plain.substring(with: m.range(at: 1))) ?? -1
+                out += kept.indices.contains(n) ? kept[n] : plain.substring(with: m.range)
+                from = m.range.location + m.range.length
+            }
+            out += plain.substring(from: from)
+            if let list { lines.append((group(list, 1, ns) ?? "") + (group(list, 2, ns) ?? "-") + " " + out) } else { lines.append(out) }
         }
         return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A card's quote that starts at `lines[at]` (a line starting with `>`): its Markdown, each line without its `>` and
+    /// the one space or tab after it (as marked reads a quote on the web), and the index after it.
+    static func quoteAt(_ lines: [String], _ at: Int) -> (source: String, next: Int) {
+        var i = at
+        var q: [String] = []
+        while i < lines.count {
+            let l = lines[i].drop { $0.isWhitespace }
+            guard l.hasPrefix(">") else { break }
+            let rest = l.dropFirst()
+            q.append(String(rest.first == " " || rest.first == "\t" ? rest.dropFirst() : rest))
+            i += 1
+        }
+        return (q.joined(separator: "\n"), i)
+    }
+
+    /// The Markdown of each quote in `md`, one after the other (`quoteAt`; the "quoteSources" cases).
+    static func quoteSources(_ md: String) -> [String] {
+        let lines = md.components(separatedBy: "\n")
+        var out: [String] = []
+        var i = 0
+        while i < lines.count {
+            if lines[i].drop(while: { $0.isWhitespace }).hasPrefix(">") { let q = quoteAt(lines, i); out.append(q.source); i = q.next } else { i += 1 }
+        }
+        return out
     }
 
     /// Links not already shown as link rows in the card's own text.

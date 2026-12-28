@@ -9,7 +9,9 @@
  * - a table → key facts.
  * The pure rules here are shared with the iPhone and Android apps: the cases in cardparts.cases.json.
  */
+import type { Token, Tokens } from 'marked';
 import { unmarkedLine } from './headline.ts';
+import { urlChar, urlEnd } from './urlfind.ts';
 
 export type LinkLine = { url: string; label: string };
 export type Callout = 'note' | 'tip' | 'important' | 'warning' | 'caution';
@@ -30,15 +32,24 @@ export function linkLine(src: string): LinkLine | null {
 }
 
 /** In a line of a quote: a code span (kept as is); a link's address, `[label](url "title")` (an image too, the address
- *  also in `<…>`), `<url>` or a bare `https://…`/`www.…` address as written; a sign escaped with `\\`. */
-const QUOTE_PARTS = /(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?:\/\/[^\s<>`]+)>|((?:https?:\/\/|www\.)[^\s<>`]+)|\\([!-/:-@[-`{-~])/g;
+ *  also in `<…>`), `<url>` or a bare `https://…`/`www.…` address (`urlChar`: it ends at punctuation outside ASCII); a
+ *  sign escaped with `\\`. */
+// \x60 is the backtick.
+const QUOTE_PARTS = new RegExp(
+  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?:\/\/[^\s<>\x60]+)>|((?:https?:\/\/|www\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])`,
+  'gu',
+);
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const LIST_MARK = /^(\s*)(?:[*+-]|(\d{1,9}[.)]))\s+/;
+// A list's mark and the spaces or tabs after it (Markdown: never another space, so a no-break space is text).
+const LIST_MARK = /^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+/;
+// An address or an escaped sign waits as \u0001<n>\u0001 while the marks go (`unmarkedLine`), so a `_`, `*` or
+// backtick in it stays and the emphasis around it goes: "**https://example.com/a**" copies the address alone.
+const HELD = /\u0001(\d+)\u0001/g;
 
 /** What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`unmarkedLine`:
- *  emphasis, backticks and heading marks out), every link as its whole address, a list item with its mark ("- ", "1.")
- *  and a code block's lines as written. The card shows a link on its own line as a row with a shortened address and
- *  "Open", and a named link as its label (#7848). */
+ *  emphasis, backticks and heading marks out), every link as its whole address (a bare one ends as in the chat,
+ *  `urlEnd`), a list item with its mark ("- ", "1.", "2)") and its indent, and a code block's lines as written. The card
+ *  shows a link on its own line as a row with a shortened address and "Open", and a named link as its label. */
 export function quoteCopy(md: string): string {
   let fence = '';
   const lines: string[] = [];
@@ -54,12 +65,50 @@ export function quoteCopy(md: string): string {
       continue;
     }
     const list = LIST_MARK.exec(line);
-    // An address or an escaped sign goes in as a code span, which noMarks keeps as it is (a `_` or `*` in it stays).
-    const text = unmarkedLine((list ? line.slice(list[0].length) : line).replace(QUOTE_PARTS, (_all, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string) =>
-      code ?? (sign !== undefined ? (sign === '`' ? sign : `\`${sign}\``) : `\`${angle ?? dest ?? auto ?? bare}\``)));
+    const held: string[] = [];
+    const hold = (s: string) => `\u0001${held.push(s) - 1}\u0001`;
+    const rest = (list ? line.slice(list[0].length) : line).replace(
+      QUOTE_PARTS,
+      (_all, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string) => {
+        if (code !== undefined) return code;
+        if (sign !== undefined) return hold(sign);
+        if (bare === undefined) return hold(angle ?? dest ?? auto ?? '');
+        const url = urlEnd(bare, true);
+        return hold(url) + bare.slice(url.length);
+      },
+    );
+    const text = unmarkedLine(rest).replace(HELD, (all, n: string) => held[Number(n)] ?? all);
     lines.push(list ? `${list[1]}${list[2] ?? '-'} ${text}` : text);
   }
   return lines.join('\n').trim();
+}
+
+/** The Markdown of each outermost quote in `tokens` (marked's lexer), in the order the HTML has them. A <blockquote>
+ *  written as HTML is a quote on screen too, without Markdown of its own: it keeps its place (null: Copy writes its
+ *  text), so every later quote still gets its own Markdown. */
+export function quoteSources(tokens: Token[]): (string | null)[] {
+  const out: (string | null)[] = [];
+  const walk = (list: Token[]) => {
+    for (const t of list) {
+      if (t.type === 'blockquote') out.push((t as Tokens.Blockquote).text);
+      else if (t.type === 'html') out.push(...Array<null>(htmlQuotes(t.raw)).fill(null));
+      else if ('items' in t) walk((t as Tokens.List).items);
+      else if ('tokens' in t && t.tokens) walk(t.tokens);
+    }
+  };
+  walk(tokens);
+  return out;
+}
+
+/** How many outermost <blockquote> elements a piece of HTML opens. */
+function htmlQuotes(html: string): number {
+  let depth = 0;
+  let n = 0;
+  for (const m of html.matchAll(/<(\/?)blockquote\b[^>]*>/gi)) {
+    if (m[1]) depth = Math.max(0, depth - 1);
+    else if (depth++ === 0) n++;
+  }
+  return n;
 }
 
 /** The site a link row names under its label: host and path, without "www." and the query. */

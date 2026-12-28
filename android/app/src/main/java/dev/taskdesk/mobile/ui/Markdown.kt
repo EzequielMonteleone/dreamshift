@@ -162,10 +162,10 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
                 while (i < lines.size) {
                     val line = lines[i++]
                     if (card && line.trimStart().startsWith(">")) {
-                        val quote = mutableListOf(line)
-                        while (i < lines.size && lines[i].trimStart().startsWith(">")) quote += lines[i++]
+                        val (quote, next) = CardParts.quoteAt(lines, i - 1)
+                        i = next
                         flushRun()
-                        CardQuote(quote.joinToString("\n") { it.trimStart().removePrefix(">").removePrefix(" ") }, style)
+                        CardQuote(quote, style)
                         continue
                     }
                     if (card) {

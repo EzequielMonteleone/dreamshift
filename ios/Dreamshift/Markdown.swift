@@ -49,7 +49,10 @@ struct Markdown: View {
     }
 
     static func parse(_ text: String) -> [Block] {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
+        let unix = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = unix.replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
+        // As written, tabs too: a quote's Markdown for Copy (`CardParts.quoteAt`).
+        let written = unix.components(separatedBy: "\n")
         var out: [Block] = []
         var para: [String] = []
         var items: [Item] = []
@@ -89,6 +92,7 @@ struct Markdown: View {
             }
             if line.hasPrefix(">") {
                 flush()
+                let start = i
                 var q: [String] = []
                 while i < lines.count {
                     let l = lines[i].trimmingCharacters(in: .whitespaces)
@@ -96,8 +100,7 @@ struct Markdown: View {
                     q.append(String(l.dropFirst().drop { $0 == " " }))
                     i += 1
                 }
-                let source = q.joined(separator: "\n")
-                out.append(.quote(parse(source), source))
+                out.append(.quote(parse(q.joined(separator: "\n")), CardParts.quoteAt(written, start).source))
                 continue
             }
             if line.contains("|"), i + 1 < lines.count, isTableRule(lines[i + 1]) {

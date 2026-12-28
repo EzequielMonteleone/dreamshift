@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, quoteCopy, replyWithFields, siteOf } from './cardparts.ts';
+import { marked } from 'marked';
+import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, quoteCopy, quoteSources, replyWithFields, siteOf } from './cardparts.ts';
 
 const cases = JSON.parse(fs.readFileSync(new URL('./cardparts.cases.json', import.meta.url), 'utf8'));
 
@@ -24,6 +25,12 @@ for (const c of cases.sites) test(`siteOf: ${c.url}`, () => assert.equal(siteOf(
 for (const c of cases.rowUrls)
   test(`linkRowUrls: ${c.name}`, () => assert.deepEqual([...linkRowUrls(c.text)].sort(), c.urls));
 for (const c of cases.quoteCopy) test(`quoteCopy: ${c.name}`, () => assert.equal(quoteCopy(c.md), c.copy));
+for (const c of cases.quoteSources)
+  test(`quoteSources: ${c.name}`, () => assert.deepEqual(quoteSources(marked.lexer(c.md)), c.sources));
+test('quoteSources: a quote written as HTML keeps its place, so the next quote gets its own Markdown', () => {
+  const md = '<blockquote>one<blockquote>inner</blockquote></blockquote>\n\n> two **b**\n\n- item\n\n  > three';
+  assert.deepEqual(quoteSources(marked.lexer(md)), [null, 'two **b**', 'three']);
+});
 test('extraLinks drops links shown as rows', () => {
   const links = [
     { label: 'A', url: 'https://example.com/a' },
