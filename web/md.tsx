@@ -208,17 +208,28 @@ function splitLoneLines(el: Element) {
 }
 
 /** The Markdown of each outermost quote in `md`, in the order the HTML has them. */
-function quoteSources(md: string): string[] {
-  const out: string[] = [];
+function quoteSources(md: string): (string | null)[] {
+  const out: (string | null)[] = [];
   const walk = (tokens: Token[]) => {
     for (const t of tokens) {
       if (t.type === 'blockquote') out.push((t as Tokens.Blockquote).text);
+      // A <blockquote> written as HTML is a quote on screen too, without Markdown of its own: it keeps its place in the
+      // list (null: Copy writes its text), so every later quote still gets its own Markdown.
+      else if (t.type === 'html') out.push(...Array<null>(htmlQuotes(t.raw)).fill(null));
       else if ('items' in t) walk((t as Tokens.List).items);
       else if ('tokens' in t && t.tokens) walk(t.tokens);
     }
   };
   walk(marked.lexer(md));
   return out;
+}
+
+/** How many outermost <blockquote> elements a piece of HTML makes. */
+function htmlQuotes(html: string): number {
+  if (!/<blockquote/i.test(html)) return 0;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  return tpl.content.querySelectorAll('blockquote').length - tpl.content.querySelectorAll('blockquote blockquote').length;
 }
 
 function cardParts(frag: DocumentFragment, md: string) {

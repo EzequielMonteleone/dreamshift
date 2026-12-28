@@ -131,28 +131,47 @@ enum CardParts {
         return out
     }
 
-    /// A code span (kept as is), else a link's address: `[label](url)` (an image too) or `<url>` (web/cardparts.ts).
-    private static let linkAddress = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(((?:[^()\s]|\([^()\s]*\))*)\)|<(https?://[^\s<>`]+)>"#)
+    /// In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address, an escaped
+    /// sign (web/cardparts.ts `QUOTE_PARTS`).
+    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?://[^\s<>`]+)>|((?:https?://|www\.)[^\s<>`]+)|\\([!-/:-@\[-`{-~])"#)
+    private static let fence = try! NSRegularExpression(pattern: #"^ {0,3}(`{3,}|~{3,})"#)
+    private static let listMark = try! NSRegularExpression(pattern: #"^(\s*)(?:[*+-]|(\d{1,9}[.)]))\s+"#)
 
     /// What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`unmarkedLine`),
-    /// every link as its whole address (web/cardparts.ts `quoteCopy`, the "quoteCopy" cases of web/cardparts.cases.json).
+    /// every link as its whole address, a list item with its mark and a code block's lines as written (web/cardparts.ts
+    /// `quoteCopy`, the "quoteCopy" cases of web/cardparts.cases.json).
     static func quoteCopy(_ md: String) -> String {
-        let ns = md as NSString
-        var text = ""
-        var at = 0
-        for m in linkAddress.matches(in: md, range: NSRange(location: 0, length: ns.length)) {
-            text += ns.substring(with: NSRange(location: at, length: m.range.location - at))
-            if m.range(at: 1).location != NSNotFound {
-                text += ns.substring(with: m.range(at: 1))
-            } else {
-                // A link's address goes in as a code span, which noMarks keeps as it is.
-                let r = m.range(at: 2).location != NSNotFound ? m.range(at: 2) : m.range(at: 3)
-                text += "`" + ns.substring(with: r) + "`"
-            }
-            at = m.range.location + m.range.length
+        func group(_ m: NSTextCheckingResult, _ i: Int, _ ns: NSString) -> String? {
+            m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i))
         }
-        text += ns.substring(from: at)
-        return text.components(separatedBy: "\n").map(\.unmarkedLine).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        var open = ""
+        var lines: [String] = []
+        for line in md.components(separatedBy: "\n") {
+            let ns = line as NSString
+            let all = NSRange(location: 0, length: ns.length)
+            let f = fence.firstMatch(in: line, range: all).flatMap { group($0, 1, ns) }
+            if !open.isEmpty {
+                if let f, f.first == open.first, f.count >= open.count, line.trimmingCharacters(in: .whitespaces).count == f.count { open = "" } else { lines.append(line) }
+                continue
+            }
+            if let f { open = f; continue }
+            let list = listMark.firstMatch(in: line, range: all)
+            let rest = list.map { ns.substring(from: $0.range.length) } ?? line
+            // An address or an escaped sign goes in as a code span, which noMarks keeps as it is (a `_` or `*` in it stays).
+            let rs = rest as NSString
+            var text = ""
+            var at = 0
+            for m in quoteParts.matches(in: rest, range: NSRange(location: 0, length: rs.length)) {
+                text += rs.substring(with: NSRange(location: at, length: m.range.location - at))
+                if let code = group(m, 1, rs) { text += code }
+                else if let sign = group(m, 6, rs) { text += sign == "`" ? sign : "`" + sign + "`" }
+                else { text += "`" + (group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? group(m, 5, rs) ?? "") + "`" }
+                at = m.range.location + m.range.length
+            }
+            text = (text + rs.substring(from: at)).unmarkedLine
+            if let list { lines.append((group(list, 1, ns) ?? "") + (group(list, 2, ns) ?? "-") + " " + text) } else { lines.append(text) }
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Links not already shown as link rows in the card's own text.

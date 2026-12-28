@@ -229,6 +229,7 @@
       "name": "a text to send: links as their whole address, marks out, lines kept",
       "md": "Hi Ana,\n\nplease sign **today**:\nhttps://sign.example.com/c/8f3a2c?token=abc\n[The contract](https://sign.example.com/c/1?t=a_b_) and <https://example.com/x_y_>, see `step_2`.",
       "copy": "Hi Ana,\n\nplease sign today:\nhttps://sign.example.com/c/8f3a2c?token=abc\nhttps://sign.example.com/c/1?t=a_b_ and https://example.com/x_y_, see step_2."
-    }
+    },
+    {"name": "bare addresses as written, a titled link's address, list marks, a code block and an escaped sign kept", "md": "Steps:\n* Open https://ex.com/_files_/a*b*c\n* Sign [here](https://sign.example.com/c \"Sign\")\n1. Then run:\n```\nf(**kwargs) # __init__.py\n```\nCosts 5 \\* 3 EUR", "copy": "Steps:\n- Open https://ex.com/_files_/a*b*c\n- Sign https://sign.example.com/c\n1. Then run:\nf(**kwargs) # __init__.py\nCosts 5 * 3 EUR"}
   ]
 }

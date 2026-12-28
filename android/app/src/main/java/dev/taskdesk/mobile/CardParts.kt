@@ -106,15 +106,37 @@ object CardParts {
         return out
     }
 
-    /** A code span (kept as is), else a link's address: `[label](url)` (an image too) or `<url>` (web/cardparts.ts). */
-    private val LINK_ADDRESS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(((?:[^()\s]|\([^()\s]*\))*)\)|<(https?://[^\s<>`]+)>""")
+    /** In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address, an escaped
+     *  sign (web/cardparts.ts `QUOTE_PARTS`). */
+    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?://[^\s<>`]+)>|((?:https?://|www\.)[^\s<>`]+)|\\([!-/:-@\[-`{-~])""")
+    private val FENCE = Regex("""^ {0,3}(`{3,}|~{3,})""")
+    private val LIST_MARK = Regex("""^(\s*)(?:[*+-]|(\d{1,9}[.)]))\s+""")
 
     /** What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`Cards.noMarks`),
-     *  every link as its whole address (web/cardparts.ts `quoteCopy`, the "quoteCopy" cases of web/cardparts.cases.json).
-     *  A link's address goes in as a code span, which noMarks keeps as it is. */
+     *  every link as its whole address, a list item with its mark and a code block's lines as written (web/cardparts.ts
+     *  `quoteCopy`, the "quoteCopy" cases of web/cardparts.cases.json). */
     fun quoteCopy(md: String): String {
-        val text = LINK_ADDRESS.replace(md) { m -> m.groups[1]?.value ?: "`${m.groups[2]?.value ?: m.groups[3]?.value.orEmpty()}`" }
-        return Cards.noMarks(text).split('\n').joinToString("\n") { it.trim() }.trim()
+        var open = ""
+        val lines = mutableListOf<String>()
+        for (line in md.split('\n')) {
+            val f = FENCE.find(line)?.groupValues?.get(1)
+            if (open.isNotEmpty()) {
+                if (f != null && f[0] == open[0] && f.length >= open.length && line.trim().length == f.length) open = "" else lines.add(line)
+                continue
+            }
+            if (f != null) { open = f; continue }
+            val list = LIST_MARK.find(line)
+            val rest = if (list != null) line.substring(list.range.last + 1) else line
+            // An address or an escaped sign goes in as a code span, which noMarks keeps as it is (a `_` or `*` in it stays).
+            val held = QUOTE_PARTS.replace(rest) { m ->
+                val g = m.groups
+                g[1]?.value ?: g[6]?.value?.let { if (it == "`") it else "`$it`" }
+                    ?: "`${g[2]?.value ?: g[3]?.value ?: g[4]?.value ?: g[5]?.value.orEmpty()}`"
+            }
+            val text = Cards.noMarks(held).trim()
+            lines.add(if (list != null) "${list.groupValues[1]}${list.groups[2]?.value ?: "-"} $text" else text)
+        }
+        return lines.joinToString("\n").trim()
     }
 
     /** Links not already shown as link rows in the card's own text. */
