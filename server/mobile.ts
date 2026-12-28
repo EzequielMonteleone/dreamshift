@@ -1021,6 +1021,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
           const before = limit ? url.searchParams.get('before')?.replace(/^fold-/, '') || undefined : undefined;
           // `&item=1`: the app reads the item, so each event goes once, as its item plus what the item does not carry
           // (phoneitems.ts); an app without it gets the older shape (the event's fields with the item next to them).
+          // Every build since iPhone 2579 / Android 574 sends it; the older shape goes with issue #8671.
+          // COMPAT-UNTIL 2027-07-02: phone builds before item=1 (iPhone below 2579, Android below 574)
           const item = url.searchParams.get(ITEM_PARAM) === ITEM_SHAPE;
           const shape = item ? (l: ChatEvent[], o: WithItemsOptions) => slimEvents(l, o, true) : slimEvents;
           const out = <E extends object>(list: E[]) => (item ? itemOnlyEvents(list) : list);

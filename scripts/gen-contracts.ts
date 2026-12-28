@@ -28,6 +28,8 @@ type Schema = {
   items?: Schema;
   allOf?: Schema[];
   oneOf?: Schema[];
+  /** On an item type: the field the opened tool step shows as its output (the apps' `stepOutput`). */
+  'x-stepOutput'?: string;
 };
 type Root = Schema & { $defs: Record<string, Schema> };
 
@@ -57,7 +59,7 @@ const refName = (ref: string) => {
 
 /** The contract as the generators use it. */
 type Field = { name: string; schema: Schema; required: boolean; doc?: string };
-type Variant = { def: string; type: string; name: string; fields: Field[]; doc?: string };
+type Variant = { def: string; type: string; name: string; fields: Field[]; doc?: string; stepOutput?: string };
 type Model = { enums: [string, string[], string | undefined][]; objects: [string, Field[], string | undefined][]; base: Field[]; variants: Variant[]; doc?: string };
 
 function fieldsOf(s: Schema): Field[] {
@@ -87,7 +89,9 @@ export function model(root: Root): Model {
     if (!type) throw new Error(`gen-contracts: ${def} needs a const type`);
     const own = fieldsOf(s).filter((f) => f.name !== 'type');
     for (const f of own) if (base.some((b) => b.name === f.name)) throw new Error(`gen-contracts: ${def}.${f.name} repeats a base field`);
-    return { def, type, name: `${def}Item`, fields: [...base.filter((f) => f.name !== 'type'), ...own], doc: s.description };
+    const step = s['x-stepOutput'];
+    if (step && prim(own.find((f) => f.name === step)?.schema ?? {}) !== 'string') throw new Error(`gen-contracts: ${def}'s x-stepOutput ${step} is not a text field of it`);
+    return { def, type, name: `${def}Item`, fields: [...base.filter((f) => f.name !== 'type'), ...own], doc: s.description, stepOutput: step };
   });
   if (new Set(variants.map((v) => v.type)).size !== variants.length) throw new Error('gen-contracts: two item types share a `type`');
   return { enums, objects, base, variants, doc: root.description };
@@ -162,10 +166,10 @@ export function genTs(m: Model): string {
 const SWIFT_RESERVED = new Set(['where', 'default', 'case', 'in', 'is', 'as', 'do', 'for', 'if', 'let', 'var', 'func', 'return', 'self', 'switch', 'repeat', 'while', 'protocol', 'extension', 'import', 'init', 'operator', 'static', 'struct', 'class', 'enum', 'true', 'false', 'nil', 'throw', 'throws', 'try', 'catch', 'guard', 'else', 'break', 'continue', 'internal', 'private', 'public', 'subscript', 'typealias', 'associatedtype', 'deinit', 'defer', 'fallthrough', 'inout', 'rethrows', 'super', 'Type', 'Self', 'Any']);
 const swiftName = (n: string) => (SWIFT_RESERVED.has(n) ? `\`${n}\`` : n);
 
-function swiftType(s: Schema): string {
-  if (s.$ref) return refName(s.$ref);
-  if (s.additionalProperties) return `[String: ${swiftType(s.additionalProperties)}]`;
-  if (s.items) return `[${swiftType(s.items)}]`;
+function swiftType(s: Schema, scope = ''): string {
+  if (s.$ref) return scope + refName(s.$ref);
+  if (s.additionalProperties) return `[String: ${swiftType(s.additionalProperties, scope)}]`;
+  if (s.items) return `[${swiftType(s.items, scope)}]`;
   const t = prim(s);
   return t === 'string' ? 'String' : t === 'number' ? 'Double' : t === 'integer' ? 'Int' : t === 'boolean' ? 'Bool' : 'String';
 }
@@ -228,7 +232,20 @@ export function genSwift(m: Model): string {
   }
   for (const [name, fields, d] of m.objects) o += swiftStruct(name, fields, d, enums) + '\n';
   for (const v of m.variants) o += swiftStruct(v.name, v.fields, v.doc, enums, v.type) + '\n';
-  return o.replace(/\n\n$/, '\n') + '}\n';
+  o = o.replace(/\n\n$/, '\n') + '}\n\n';
+  // The base fields as one protocol every item takes, and the tool step's output, so a new item type needs no hand list.
+  const base = m.base.filter((f) => f.name !== 'type');
+  o += `/// The fields every item has (ItemBase), the same on every item type.\nprotocol ItemBaseFields {\n`;
+  for (const f of base) o += `    var ${swiftName(f.name)}: ${swiftType(f.schema, 'ChatItem.')}${f.required && swiftDefault(f.schema, enums) ? '' : '?'} { get }\n`;
+  o += `}\n\n`;
+  for (const v of m.variants) o += `extension ChatItem.${v.name}: ItemBaseFields {}\n`;
+  o += `\nextension ChatItem {\n    /// The fields every item has; nil for an item of a type this app does not know.\n    var base: ItemBaseFields? {\n        switch self {\n`;
+  for (const v of m.variants) o += `        case .${camel(v.type)}(let x): return x\n`;
+  o += `        case .unknown: return nil\n        }\n    }\n\n`;
+  o += `    /// A tool step's output as the opened step shows it (the schema's \`x-stepOutput\`); nil for an item that is no tool step.\n    var stepOutput: String? {\n        switch self {\n`;
+  for (const v of m.variants) if (v.stepOutput) o += `        case .${camel(v.type)}(let x): return x.${swiftName(v.stepOutput)}\n`;
+  o += `        default: return nil\n        }\n    }\n}\n`;
+  return o;
 }
 
 // ---------- Kotlin ----------
@@ -283,7 +300,18 @@ export function genKotlin(m: Model): string {
   }
   for (const [name, fields, d] of m.objects) o += kotlinClass(name, fields, d, enums);
   for (const v of m.variants) o += kotlinClass(v.name, v.fields, v.doc, enums, v.type, 'ChatItem');
-  return o.replace(/\n\n$/, '\n');
+  // The base fields of any item, and the tool step's output, so a new item type needs no hand list.
+  const base = m.base.filter((f) => f.name !== 'type');
+  o += `/** The fields every item has (ItemBase), the same on every item type: [base]. */\ndata class ItemBaseFields(\n`;
+  for (const f of base) o += `    val ${kotlinName(f.name)}: ${kotlinType(f.schema)}${f.required && kotlinDefault(f.schema, enums) ? '' : '?'},\n`;
+  o += `)\n\n/** The fields every item has; null for an item of a type this app does not know. */\nval ChatItem.base: ItemBaseFields?\n    get() = when (this) {\n`;
+  const args = base.map((f) => `${kotlinName(f.name)} = ${kotlinName(f.name)}`).join(', ');
+  for (const v of m.variants) o += `        is ${v.name} -> ItemBaseFields(${args})\n`;
+  o += `        is UnknownItem -> null\n    }\n\n`;
+  o += `/** A tool step's output as the opened step shows it (the schema's \`x-stepOutput\`); null for an item that is no tool step. */\nval ChatItem.stepOutput: String?\n    get() = when (this) {\n`;
+  for (const v of m.variants) if (v.stepOutput) o += `        is ${v.name} -> ${kotlinName(v.stepOutput)}\n`;
+  o += `        else -> null\n    }\n`;
+  return o;
 }
 
 // ---------- Headings ----------

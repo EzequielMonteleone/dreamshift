@@ -36,7 +36,7 @@
       "web"
     ],
     "why": "The computer has a keyboard command palette. Each command must still be reachable on the phones.",
-    "reviewWhen": "The phones gain a command menu or keyboard shortcuts.",
+    "reviewWhen": "The phones gain a command menu (a palette or a searchable list of commands).",
     "watch": [
       "setPalette",
       "CommandPalette",
@@ -45,7 +45,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-19 (done card in the decision look): the iPhone done card adds hardware-keyboard shortcuts for buttons that are on screen on every app; the phones still have no command palette."
+    "review": "2026-12-28 (phone audit): the iPhone's hardware-keyboard shortcuts (.keyboardShortcut, the done card, the Inbox tab and others) only press buttons that are on screen on every app; neither phone has a command menu, so the palette stays on the computer."
   },
   "interface.chat.share": {
     "on": [
@@ -187,7 +187,7 @@
     "on": [
       "web"
     ],
-    "why": "⇧I shortcut on the computer shows the Taskdesk network phone join code as a QR code; phones add another phone directly in Settings › Environments › Taskdesk network",
+    "why": "⇧I is a computer shortcut: it shows the Dreamshift network's phone code as a QR code; the phones add another phone in Settings › Environments › Add › Add phone",
     "reviewWhen": "Pairing links or supported transports change.",
     "watch": [
       "/api/mobile/pair",
