@@ -1455,10 +1455,10 @@ export class LiveView {
       } catch {
         // Chrome refuses a start while the tab moves to another process for a new address ("Not attached to an active
         // page"). Nothing else starts it again (size and layout messages restart only a view that casts): try again
-        // shortly while the same tab is shown and someone watches, one try pending at a time.
+        // shortly while someone watches, one try pending at a time (for the tab shown then: a switch starts anew).
         this.castRetry ??= setTimeout(() => {
           this.castRetry = null;
-          void this.queue(async () => (this.session === s && !this.casting && this.watching() ? this.startCast() : undefined)).catch(() => {});
+          void this.queue(async () => (!this.casting && this.watching() ? this.startCast() : undefined)).catch(() => {});
         }, CAST_RETRY_MS).unref();
         return;
       }
