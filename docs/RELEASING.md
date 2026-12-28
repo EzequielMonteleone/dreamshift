@@ -296,7 +296,7 @@ file on its release and warns; a stable fails.
 
 ### Release token
 
-Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Dreamshift Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
+Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Dreamshift Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write), Pull requests (read and write; only `acp-pins.yml` uses it, for its weekly pull request, which then runs CI like one a person opens) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
 
 1. the app's token, when the repository variable `RELEASE_APP_CLIENT_ID` is set. When it is set but no token could be made (a wrong ID or key, the app not installed), the tag still goes on with the next one below, and the step "Release app token failed" turns the run red, so a broken setup never goes on quietly with the fallback;
 2. the secret `RELEASE_TOKEN` (a maintainer's personal token with Contents and Workflows write; the old way, kept as the fallback until the app works);
@@ -304,7 +304,7 @@ Tags on a commit whose workflow files differ from `master`'s need a token with t
 
 Set it up (a repository admin, once):
 
-1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Dreamshift Release", any homepage URL, Webhook off, the three permissions above, "Only on this account". Create it.
+1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Dreamshift Release", any homepage URL, Webhook off, the four permissions above, "Only on this account". Create it.
 2. On its page: note the Client ID (`Iv23…`, not the numeric App ID; `actions/create-github-app-token` takes the Client ID), generate a private key (a `.pem` file is downloaded), then Install App › only select repositories › `taskdesk`.
 3. In a checkout of this repository:
 
