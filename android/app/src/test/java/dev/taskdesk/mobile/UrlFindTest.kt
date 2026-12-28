@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile
 
+import dev.taskdesk.mobile.api.ChatEvent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
