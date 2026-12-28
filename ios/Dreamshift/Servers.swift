@@ -163,9 +163,23 @@ enum ServerFiles {
     private static func vaultService(_ id: String) -> String { KeychainNames.vault + "." + hash(id) }
     private static func mine(_ key: String) -> Bool { keys.contains(key) || prefixes.contains { key.hasPrefix($0) } }
 
-    /// Whose state is in the usual place now (Store.connect); nil after the last server went. A late write for another
-    /// server (a reply that failed after a switch) goes into that server's kept state, never the live one (`keep`).
-    private(set) static var live: String?
+    private static let liveKey = "serverFilesLive"
+    /// Whose state is in the usual place now, kept across starts (before the first switch after this update: the current
+    /// server's); nil after the last server went. A late write for another server (a reply that failed after a switch)
+    /// goes into that server's kept state, never the live one (`keep`).
+    static var live: String? {
+        get { UserDefaults.standard.string(forKey: liveKey).map { $0.isEmpty ? nil : $0 } ?? Servers.currentId }
+        set { UserDefaults.standard.set(newValue ?? "", forKey: liveKey) }
+    }
+
+    /// At start (Store.init): the current server changed without the app's switch (a notification's open while no app
+    /// ran, Push.switchTo), so the state in place is the one before's: it goes aside and the current one's comes back.
+    static func started(on p: Pairing?) {
+        guard let p, let l = live, l != p.id else { return }
+        stash(l)
+        if !p.isDemo { restore(p.id) }
+        live = p.id
+    }
 
     /// The current server's state goes into its own folder (a switch away from it).
     static func stash(_ id: String) {
@@ -180,12 +194,14 @@ enum ServerFiles {
         // The settings leave their place only once they are written down.
         if write(kept, id) { for k in kept.keys { defaults.removeObject(forKey: k) } }
         for f in files { move(support.appendingPathComponent(f), to: d.appendingPathComponent(f)) }
-        KeychainNames.rename(from: KeychainNames.vault, to: vaultService(id))
+        if !KeychainNames.rename(from: KeychainNames.vault, to: vaultService(id)) { NSLog("ServerFiles: the protected sign-ins could not be put aside now") }
         live = nil
     }
 
     /// The server's state comes back (none kept: it starts empty).
     static func restore(_ id: String) {
+        // Nothing of the server before stays in the usual place (as Android's restore), also when this one kept nothing.
+        clearLive(vault: false)
         let d = dir(id)
         guard let kept = read(id) else { return }
         for (k, v) in kept { UserDefaults.standard.set(v, forKey: k) }
@@ -200,6 +216,9 @@ enum ServerFiles {
         // The demo keeps no sign-ins: leaving it clears its settings and files, never the Keychain (after an update the
         // real servers' sign-ins are still there).
         if let old { if old.isDemo { clearLive(vault: false) } else { stash(old.id) } }
+        // No server loaded (its sign-in was unreadable at start), but a server's state still in place: the same one stays,
+        // another one's goes aside first.
+        else if let l = live { if l == next.id { return }; stash(l) }
         if !next.isDemo { restore(next.id) }
         live = next.id
     }

@@ -118,6 +118,7 @@ final class Store: ObservableObject {
 
     init() {
         Store.live = self
+        ServerFiles.started(on: pairing)
         MessageOutbox.shared.watch()
         loadSaved()
         removedObserver = NotificationCenter.default.addObserver(forName: MeshNet.removed, object: nil, queue: .main) { [weak self] note in
@@ -488,7 +489,13 @@ final class Store: ObservableObject {
         do { reply = try await PhoneJoin.token(m) } catch {
             // The key is used or bad: nothing of this join stays (another network's pairing keeps its own folder).
             // What the phone kept for a server it left for this join goes with it too.
-            if !Servers.all.contains(where: { $0.id == m.serverId }) { MeshNet.forget(m); ServerFiles.drop(m.serverId) }
+            if !Servers.all.contains(where: { $0.id == m.serverId }) {
+                MeshNet.forget(m)
+                ServerFiles.drop(m.serverId)
+                MessageOutbox.shared.forget(sid: m.serverId)
+                VoiceOutbox.shared.forget(sid: m.serverId)
+                PwShared.forget(sid: m.serverId)
+            }
             throw error
         }
         let server = MeshServer(control: m.control, target: reply.target)

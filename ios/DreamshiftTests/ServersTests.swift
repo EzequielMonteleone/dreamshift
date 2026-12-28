@@ -91,4 +91,21 @@ final class ServersTests: XCTestCase {
         XCTAssertNil(d.string(forKey: key), "A added again starts empty")
         ServerFiles.drop("test:b")
     }
+
+    /// A reply that fails after a switch goes into its own server's kept drafts, and nowhere once that server is gone.
+    func testFailedReplyStaysWithItsServer() {
+        let d = UserDefaults.standard, before = ServerFiles.live
+        defer { ServerFiles.live = before; ServerFiles.drop("test:a"); d.removeObject(forKey: "draft.t-late") }
+        ServerFiles.live = "test:a"
+        ServerFiles.stash("test:a")
+        ServerFiles.live = "test:b"
+        Drafts.restore("t-late", "not sent", sid: "test:a")
+        XCTAssertNil(d.string(forKey: "draft.t-late"), "never on the server that shows now")
+        ServerFiles.restore("test:a")
+        XCTAssertEqual(d.string(forKey: "draft.t-late"), "not sent")
+        d.removeObject(forKey: "draft.t-late")
+        ServerFiles.drop("test:a")
+        Drafts.restore("t-late", "not sent", sid: "test:a")
+        XCTAssertNil(d.string(forKey: "draft.t-late"), "a removed server gets nothing")
+    }
 }
