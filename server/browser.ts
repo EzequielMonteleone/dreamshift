@@ -832,6 +832,9 @@ const STILL_MAX = 2560;
 /** After a sharp capture Chrome repaints (two frames); they are held back this long and dropped if nothing changed. */
 const STILL_SETTLE_MS = 700;
 
+/** A screencast start Chrome refused (the tab was moving to another process) is tried again this soon. */
+const CAST_RETRY_MS = 250;
+
 /** The longest one live-view step may hold the others back. */
 const QUEUE_STEP_MS = 8_000;
 /** Input goes to a page that answers in milliseconds; one that does not is dropped, not waited for. */
@@ -1413,12 +1416,7 @@ export class LiveView {
     // A new pixel ratio stops Chrome's screencast frames: start it again at the new size.
     if (metrics !== this.metricsKey) {
       this.metricsKey = metrics;
-      if (this.casting && this.session === s) {
-        await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-        this.casting = false;
-        this.lastFrame = null;
-        void this.startCast().catch(() => {});
-      }
+      if (this.casting) void this.restartCast(s, true);
     }
     const mobile = !!f?.mobile;
     if (mobile === (this.uaMobile ?? false) && this.uaMobile !== null) return false;
@@ -1430,6 +1428,25 @@ export class LiveView {
     await this.cdp.call('Emulation.setUserAgentOverride', uaOverride(this.chromeMajor, mobile), s).catch(() => {});
     this.uaMobile = mobile;
     return true;
+  }
+
+  /**
+   * Stop Chrome's screencast and start it again (a new picture size or pixel ratio): the one place that restarts it.
+   * fresh: the last picture is of the old layout. A start that fails (Chrome refuses it while the tab moves to another
+   * process for a new address) is tried again shortly while the same tab is shown and someone watches: else the view
+   * stays empty, and every later size or layout message skips a view that does not cast.
+   */
+  private async restartCast(s: string | null, fresh = false) {
+    if (!this.cdp || !s || this.session !== s) return;
+    if (this.casting) await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
+    this.casting = false;
+    if (fresh) this.lastFrame = null;
+    try {
+      await this.startCast();
+    } catch {
+      const again = () => this.queue(async () => (this.session === s && !this.casting && this.watching() ? this.restartCast(s) : undefined));
+      setTimeout(() => void again().catch(() => {}), CAST_RETRY_MS).unref();
+    }
   }
 
   private async startCast() {
@@ -2411,10 +2428,8 @@ export class LiveView {
         // A new zoom or screen size: the sharp picture follows at the new size.
         if (this.lastFrame) this.scheduleStill();
         const want = this.castMax();
-        if (!s || !this.casting || Math.abs(want - this.castSize) < this.castSize * 0.15) return;
-        await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-        this.casting = false;
-        return this.startCast();
+        if (!this.casting || Math.abs(want - this.castSize) < this.castSize * 0.15) return;
+        return this.restartCast(s);
       }
       case 'viewport': {
         // "Fit": lay the page out for this screen (the phone's size and pixel ratio, so the picture is sharp).
@@ -2432,12 +2447,7 @@ export class LiveView {
         }
         // The keyboard came up or went (the phone's area changed): the field being typed into stays in sight.
         if (s && v.fit) await this.cdp.call('Runtime.evaluate', { expression: `(() => { const r = ${FOCUS_JS}; if (r.editable) { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; e && e.scrollIntoView && e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } })()` }, s, 1_000).catch(() => {});
-        if (s && this.casting) {
-          await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-          this.casting = false;
-        }
-        this.lastFrame = null;
-        return this.startCast();
+        return this.restartCast(s, true);
       }
       case 'rtc-start': {
         // The viewer can play video: a peer connection from the tab's capture to it (offer and candidates follow).
