@@ -183,13 +183,7 @@ extension Store {
         do {
             try await api.deleteTodoGroup(g.id)
             await refresh()
-            show(tr("Removed the group “{name}”", ["name": g.name]), undo: { [weak self] in
-                guard let self, let api = self.api else { return }
-                Task {
-                    do { try await api.restoreIssueGroup(g.id) } catch { self.notice = error.localizedDescription }
-                    await self.refresh()
-                }
-            }, reopen: nil)
+            issueUndo(tr("Removed the group “{name}”", ["name": g.name]), todos: true) { try await $0.restoreIssueGroup(g.id) }
             return true
         } catch {
             notice = error.localizedDescription

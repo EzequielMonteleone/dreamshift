@@ -85,7 +85,7 @@ enum Demo {
         var removedIssues: [String: Obj] = [:]
         /// Removed groups kept for Undo (server/issues.ts removedGroups): the group, the ids of its to-dos, and whether it
         /// was a to-do group (the To-dos page) or an issue group (Settings › To-dos).
-        var removedGroups: [String: (group: Obj, members: [String], todo: Bool)] = [:]
+        var removedGroups: [String: (group: Obj, index: Int, members: [String], todo: Bool)] = [:]
         var groups: [Obj] = []
         var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false, "chatSteps": "fold",
                        "caps": ["vault": true, "logins": false, "bots": false]]
@@ -572,18 +572,18 @@ enum Demo {
                     s.issues[idx]["group"] = NSNull()
                     if let id = s.issues[idx]["id"] as? String { members.append(id) }
                 }
-                s.removedGroups[p[3]] = (g, members, false)
+                s.removedGroups[p[3]] = (g, gi, members, false)
                 return ok
             }
             if p.count == 3, p[2] == "restore", method == "POST", let gid = b["group"] as? String {
-                guard let kept = s.removedGroups.removeValue(forKey: gid) else { throw Failure(code: 400, message: tr("Not in the demo")) }
+                guard let kept = s.removedGroups.removeValue(forKey: gid) else { throw Failure(code: 404, message: tr("Not in the demo")) }
                 if kept.todo {
-                    s.groups.append(kept.group)
+                    s.groups.insert(kept.group, at: min(kept.index, s.groups.count))
                     for idx in s.todos.indices where s.todos[idx]["group"] == nil || s.todos[idx]["group"] is NSNull {
                         if let id = s.todos[idx]["id"] as? String, kept.members.contains(id) { s.todos[idx]["group"] = gid }
                     }
                 } else {
-                    s.issueGroups.append(kept.group)
+                    s.issueGroups.insert(kept.group, at: min(kept.index, s.issueGroups.count))
                     for idx in s.issues.indices where s.issues[idx]["group"] is NSNull || s.issues[idx]["group"] == nil {
                         if let id = s.issues[idx]["id"] as? String, kept.members.contains(id) { s.issues[idx]["group"] = gid }
                     }
@@ -643,7 +643,7 @@ enum Demo {
                     s.todos[idx]["group"] = NSNull()
                     if let tid = s.todos[idx]["id"] as? String { members.append(tid) }
                 }
-                s.removedGroups[p[3]] = (g, members, true)
+                s.removedGroups[p[3]] = (g, gi, members, true)
             } else if method == "DELETE" { s.todos.removeAll { $0["id"] as? String == id } }
             else if id == "groups" { return encode(["id": "g\(s.n + 1)", "name": IssueRules.cleanName(b["name"] as? String, max: 40) ?? "Group", "color": "#6b46c1"]) } // i18n-ignore: demo data
             else if id == nil { s.n += 1; var t: Obj = ["id": "o\(s.n)", "at": now]; t.merge(b) { _, x in x }; s.todos.append(t) }

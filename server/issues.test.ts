@@ -107,11 +107,14 @@ test('Undo of a removed shared group: same id, a teammate\'s to-do back in it, o
   const g = issues.addGroup('ann', { name: 'Launch', shared: true });
   const hers = issues.addIssue(bob, { title: 'Write the post', group: g.id });
   const moved = issues.addIssue(ann, { title: 'Book the room', group: g.id });
+  const place = () => issues.listIssues('ann').groups.map((x) => x.id);
+  const before = place();
   issues.removeGroup(ann, g.id);
   assert.equal(issues.findIssue('ann', hers.id), undefined, 'Bob\'s to-do is out of Ann\'s view');
   issues.updateIssue(ann, moved.id, { group: 'Taskdesk' });
   assert.throws(() => issues.restoreGroup(bob, g.id), /no longer/, 'only the person who removed it');
   assert.equal(issues.restoreGroup(ann, g.id).id, g.id);
+  assert.deepEqual(place(), before, 'at its place in the list');
   assert.equal(issues.findIssue('ann', hers.id)?.group, g.id);
   assert.notEqual(issues.findIssue('ann', moved.id)?.group, g.id);
   assert.throws(() => issues.restoreGroup(ann, g.id), /no longer/);

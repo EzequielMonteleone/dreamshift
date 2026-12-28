@@ -505,12 +505,13 @@ extension Store {
         return issueList?.people.first { $0.id == a }?.name ?? a
     }
 
-    func issueUndo(_ text: String, action: @escaping (API) async throws -> Void) {
+    /// An Undo toast for a to-do change; `todos`: the To-dos page's list reloads after it, else the issues.
+    func issueUndo(_ text: String, todos: Bool = false, action: @escaping (API) async throws -> Void) {
         show(text, undo: { [weak self] in
             guard let self, let api = self.api else { return }
             Task {
                 do { try await action(api) } catch { self.notice = error.localizedDescription }
-                await self.loadIssues()
+                if todos { await self.refresh() } else { await self.loadIssues() }
             }
         }, reopen: nil)
     }
