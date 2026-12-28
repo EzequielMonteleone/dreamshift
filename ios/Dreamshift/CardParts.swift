@@ -131,6 +131,30 @@ enum CardParts {
         return out
     }
 
+    /// A code span (kept as is), else a link's address: `[label](url)` (an image too) or `<url>` (web/cardparts.ts).
+    private static let linkAddress = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(((?:[^()\s]|\([^()\s]*\))*)\)|<(https?://[^\s<>`]+)>"#)
+
+    /// What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`unmarkedLine`),
+    /// every link as its whole address (web/cardparts.ts `quoteCopy`, the "quoteCopy" cases of web/cardparts.cases.json).
+    static func quoteCopy(_ md: String) -> String {
+        let ns = md as NSString
+        var text = ""
+        var at = 0
+        for m in linkAddress.matches(in: md, range: NSRange(location: 0, length: ns.length)) {
+            text += ns.substring(with: NSRange(location: at, length: m.range.location - at))
+            if m.range(at: 1).location != NSNotFound {
+                text += ns.substring(with: m.range(at: 1))
+            } else {
+                // A link's address goes in as a code span, which noMarks keeps as it is.
+                let r = m.range(at: 2).location != NSNotFound ? m.range(at: 2) : m.range(at: 3)
+                text += "`" + ns.substring(with: r) + "`"
+            }
+            at = m.range.location + m.range.length
+        }
+        text += ns.substring(from: at)
+        return text.components(separatedBy: "\n").map(\.unmarkedLine).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Links not already shown as link rows in the card's own text.
     static func extraLinks(_ links: [LinkItem], in texts: [String?]) -> [LinkItem] {
         guard !links.isEmpty else { return links }

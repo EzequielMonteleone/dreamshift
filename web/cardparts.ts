@@ -9,6 +9,8 @@
  * - a table → key facts.
  * The pure rules here are shared with the iPhone and Android apps: the cases in cardparts.cases.json.
  */
+import { unmarkedLine } from './headline.ts';
+
 export type LinkLine = { url: string; label: string };
 export type Callout = 'note' | 'tip' | 'important' | 'warning' | 'caution';
 
@@ -25,6 +27,18 @@ export function linkLine(src: string): LinkLine | null {
   const m = MDLINK.exec(s);
   if (m) return { url: m[2], label: m[1].trim() === m[2] ? '' : m[1].trim() };
   return null;
+}
+
+/** A code span (kept as is), else a link's address: `[label](url)` (an image too) or `<url>`. */
+const LINK_ADDRESS = /(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(((?:[^()\s]|\([^()\s]*\))*)\)|<(https?:\/\/[^\s<>`]+)>/g;
+
+/** What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`unmarkedLine`:
+ *  emphasis, backticks and heading marks out), every link as its whole address. The card shows a link on its own line
+ *  as a row with a shortened address and "Open", and a named link as its label (#7848). */
+export function quoteCopy(md: string): string {
+  // A link's address goes in as a code span, which noMarks keeps as it is (a `_` or `*` in it stays).
+  const text = md.replace(LINK_ADDRESS, (all, code?: string, url?: string, angle?: string) => code ?? `\`${url ?? angle}\``);
+  return text.split('\n').map(unmarkedLine).join('\n').trim();
 }
 
 /** The site a link row names under its label: host and path, without "www." and the query. */

@@ -338,7 +338,7 @@ private fun CardQuote(text: String, style: androidx.compose.ui.text.TextStyle) {
     LaunchedEffect(copied) { if (copied) { delay(1200); copied = false } }
     Column(Modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) {
         Text(Md.inline(text, p.info), style = style, color = p.ink, modifier = Modifier.padding(end = 8.dp))
-        TextButton(onClick = { clip.setText(AnnotatedString(text)); copied = true }, modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 8.dp)) {
+        TextButton(onClick = { clip.setText(AnnotatedString(CardParts.quoteCopy(text))); copied = true }, modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(if (copied) tr("Copied") else tr("Copy"), fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
         }
     }

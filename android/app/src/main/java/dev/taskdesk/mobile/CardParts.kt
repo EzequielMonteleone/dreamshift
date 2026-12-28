@@ -106,6 +106,17 @@ object CardParts {
         return out
     }
 
+    /** A code span (kept as is), else a link's address: `[label](url)` (an image too) or `<url>` (web/cardparts.ts). */
+    private val LINK_ADDRESS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(((?:[^()\s]|\([^()\s]*\))*)\)|<(https?://[^\s<>`]+)>""")
+
+    /** What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`Cards.noMarks`),
+     *  every link as its whole address (web/cardparts.ts `quoteCopy`, the "quoteCopy" cases of web/cardparts.cases.json).
+     *  A link's address goes in as a code span, which noMarks keeps as it is. */
+    fun quoteCopy(md: String): String {
+        val text = LINK_ADDRESS.replace(md) { m -> m.groups[1]?.value ?: "`${m.groups[2]?.value ?: m.groups[3]?.value.orEmpty()}`" }
+        return Cards.noMarks(text).split('\n').joinToString("\n") { it.trim() }.trim()
+    }
+
     /** Links not already shown as link rows in the card's own text. */
     fun <T> extraLinks(links: List<T>, urlOf: (T) -> String, vararg texts: String?): List<T> {
         if (links.isEmpty()) return links

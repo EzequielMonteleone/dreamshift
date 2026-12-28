@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, replyWithFields, siteOf } from './cardparts.ts';
+import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, quoteCopy, replyWithFields, siteOf } from './cardparts.ts';
 
 const cases = JSON.parse(fs.readFileSync(new URL('./cardparts.cases.json', import.meta.url), 'utf8'));
 
@@ -23,6 +23,7 @@ for (const c of cases.fields)
 for (const c of cases.sites) test(`siteOf: ${c.url}`, () => assert.equal(siteOf(c.url), c.site));
 for (const c of cases.rowUrls)
   test(`linkRowUrls: ${c.name}`, () => assert.deepEqual([...linkRowUrls(c.text)].sort(), c.urls));
+for (const c of cases.quoteCopy) test(`quoteCopy: ${c.name}`, () => assert.equal(quoteCopy(c.md), c.copy));
 test('extraLinks drops links shown as rows', () => {
   const links = [
     { label: 'A', url: 'https://example.com/a' },

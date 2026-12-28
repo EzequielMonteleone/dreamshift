@@ -52,6 +52,10 @@ class CardPartsTest {
         }
     }
 
+    @Test fun quoteCopy() {
+        for (c in list("quoteCopy")) assertEquals(c.s("name"), c.s("copy"), CardParts.quoteCopy(c.s("md")!!))
+    }
+
     @Test fun dictationAppendsToAField() {
         assertEquals("hello", CardParts.appendSaid("", " hello "))
         assertEquals("hello", CardParts.appendSaid("   ", "hello"))
