@@ -812,11 +812,15 @@ projects_shots() {
 }
 if [ "${SHOTS_ONLY:-}" = projects ]; then projects_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=priority (#8176): t1's priority banner with a typed quick answer, then a moment after t3 got a new card.
-if [ "${SHOTS_ONLY:-}" = priority ]; then
+# SHOTS_ONLY=priority-dark: only the dark ones. Each look gets a warmup launch first (the first launch after the switch
+# showed a black screen).
+if [ "${SHOTS_ONLY:-}" = priority ] || [ "${SHOTS_ONLY:-}" = priority-dark ]; then
   BAR=1
   shot priority-00-warmup 20 -demoInApp 1
-  for look in light dark; do
+  looks="light dark"; [ "${SHOTS_ONLY:-}" = priority-dark ] && looks=dark
+  for look in $looks; do
     xcrun simctl ui "$DEV" appearance "$look"
+    shot "priority-$look-00-warmup" 15 -demoInApp 1
     shot "priority-$look-1" 18 -demoInApp 1 -demoPriorityRace "On my way"
     sleep 16
     xcrun simctl io "$DEV" screenshot "$OUT/priority-$look-2.png"
