@@ -47,6 +47,8 @@ object Demo {
      */
     /** Extra settings-list samples (screenshots, `--ez demoLists true`): off by default so DemoTest sees the shared sample set. */
     @Volatile var lists = false
+    /** `--es demoPriorityRace <text>` (CI screenshots, #8176): t1's priority banner holds this quick answer, t3 gets a new card. */
+    @Volatile var priorityRace: String? = null
 
     private var source: () -> String? = { Demo::class.java.classLoader?.getResourceAsStream("demo.json")?.use { it.bufferedReader().readText() } }
     private var parsed: JsonObject? = null
@@ -150,6 +152,8 @@ object Demo {
         // Approvals (Settings › Connectors and the popup): the card payment of "Renew the domain" asks once its chat is opened.
         val grants = mutableListOf<Obj>()
         var n = 100
+        /** `demoPriorityRace`: when t1 gets a new card, then t3 a new question. */
+        val race = mutableListOf<Long>()
 
         init {
             val day0 = now / 86_400_000 * 86_400_000
@@ -219,6 +223,11 @@ object Demo {
                     "options" to listOf(option("Take it over", "reply" to "takeover-yes"), option("No", "reply" to "takeover-no")),
                     "links" to listOf<Any>(), "commands" to listOf<Any>()),
             )
+            // `demoPriorityRace` (CI screenshots): t1 and t3 are priority chats; t1 gets a new card after 8 s, t3 a new question 14 s later.
+            if (Demo.priorityRace != null) {
+                tasks.filter { it["id"] == "t1" || it["id"] == "t3" }.forEach { it["priority"] = mutableMapOf("at" to now, "until" to null) }
+                race.addAll(listOf(now + 8_000, now + 22_000))
+            }
         }
         /** The samples every app shares (web/demo.json, read by [sample]): relative times as its `_about` says. */
         @Suppress("UNCHECKED_CAST")
@@ -729,6 +738,15 @@ object Demo {
 
     /** A task whose demo work is over comes back with a done card, as an agent would. */
     private fun finishWork(s: State, now: Long) {
+        while (s.race.isNotEmpty() && s.race.first() <= now) {
+            s.race.removeAt(0)
+            if (s.race.isNotEmpty()) { s.tasks.firstOrNull { it["id"] == "t1" }?.set("updatedAt", now); continue }
+            val list = s.events.getOrPut("t3") { mutableListOf() }
+            list.filter { it["kind"] == "ask" }.forEach { it["answered"] = true }
+            list.add(mutableMapOf("id" to "pq${++s.n}", "at" to now, "kind" to "ask", "question" to "Publish the German page today?", // i18n-ignore: demo data
+                "options" to listOf(mutableMapOf("label" to "Yes, today"), mutableMapOf("label" to "Wait for the review")), "links" to listOf<Any>(), "commands" to listOf<Any>())) // i18n-ignore: demo data
+            s.tasks.firstOrNull { it["id"] == "t3" }?.putAll(mapOf("pending" to "ask", "asking" to true, "preview" to "Publish the German page today?", "updatedAt" to now)) // i18n-ignore: demo data
+        }
         for ((id, until) in s.workUntil.toMap()) {
             if (until > now) continue
             s.workUntil.remove(id)

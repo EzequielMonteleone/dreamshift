@@ -2094,6 +2094,10 @@ struct PriorityHeadsUp: View {
                 if e.kind == "ask", e.answered != true, e.closed == nil {
                     askId = e.id
                     cardQuestion = e.question
+                    #if DEBUG
+                    // SHOTS_ONLY=priority (#8176): t1's quick answer typed (`-demoPriorityRace <text>`).
+                    if task.id == "t1", let text = UserDefaults.standard.string(forKey: "demoPriorityRace") { answer = text }
+                    #endif
                     return
                 }
                 if e.kind == "done" || e.kind == "error" { return }

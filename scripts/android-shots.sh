@@ -103,6 +103,25 @@ show_details() {
   sleep 1
 }
 
+# SHOTS_ONLY=priority (#8176; the default on this branch, android.yml has no inputs): t1's priority banner with a typed
+# quick answer, then a moment after t3 got a new card; light, then dark.
+if [ "${SHOTS_ONLY:-priority}" = priority ]; then
+  adb shell am start -n "$activity" --ez demo true
+  sleep 20
+  for look in light dark; do
+    if [ "$look" = dark ]; then adb shell cmd uimode night yes; else adb shell cmd uimode night no; fi
+    adb shell am force-stop "$pkg"
+    adb shell "am start -n $activity --ez demo true --es demoPriorityRace 'On my way'"
+    sleep 18
+    shot "priority-$look-1"
+    sleep 16
+    shot "priority-$look-2"
+  done
+  adb shell cmd uimode night no
+  adb shell am force-stop "$pkg"
+  exit 0
+fi
+
 start_map
 wait_for_map
 shot 1-environments-map

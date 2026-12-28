@@ -1461,6 +1461,8 @@ class MainActivity : ComponentActivity() {
             ListStatus.demo = ListStatus.Show.STALE
             ListStatus.demoListAt = System.currentTimeMillis() - 3 * 3_600_000L
         }
+        // `--es demoPriorityRace <text>` (CI screenshots, #8176): two priority chats, t1's banner with a typed quick answer.
+        intent?.getStringExtra("demoPriorityRace")?.let { Demo.priorityRace = it; Demo.reset() }
         if (intent?.getBooleanExtra("demo", false) == true && store.pairing.value == null) store.tryDemo()
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
