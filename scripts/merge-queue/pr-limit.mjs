@@ -5,17 +5,22 @@
 // already approved or in the merge queue is never closed: it is kept first, before the oldest.
 // Team and bots never count: the repository's owners, members and collaborators, bot accounts, and EXEMPT.
 //
+// The merge-queue bot (merge-queue.mjs next to this file, its `run` loop) closes what is over the limit every
+// EVERY_MS: GitHub drops most short-interval scheduled runs, so a schedule left PRs open for hours.
+// .github/workflows/pr-limit.yml runs the same by hand (Actions › PR limit › Run workflow) while the bot is off.
+//
 //   pr-limit.mjs               every open PR: list what is over the limit (dry run)
-//   pr-limit.mjs --close       every open PR: close what is over the limit (the workflow
-//                              .github/workflows/pr-limit.yml, every 10 minutes)
+//   pr-limit.mjs --close       every open PR: close what is over the limit
 //   pr-limit.mjs --pr <n>      only PR n: close it if it is over the limit
 //
-// No packages: Node 22 and the gh CLI (GH_TOKEN: pull requests write). Tests: scripts/pr-limit.test.mjs.
+// No packages: Node 22 and the gh CLI (GH_TOKEN or its login: pull requests write). Tests: scripts/pr-limit.test.mjs.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 export const LIMIT = 2;
+/** How often the merge-queue bot closes what is over the limit. */
+export const EVERY_MS = 10 * 60e3;
 const REPO = process.env.PR_LIMIT_REPO || process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift';
 // Team accounts that contribute from a fork without being collaborators.
 export const EXEMPT = ['jholterh'];
@@ -53,10 +58,13 @@ export function overLimit(prs, { limit = LIMIT, exempt = EXEMPT } = {}) {
   return out.sort((a, b) => a.number - b.number);
 }
 
+/** Whether the bot's loop runs the limit now: never ran, EVERY_MS since the last run, or the clock went back. */
+export const limitDue = (last, now, every = EVERY_MS) => !last || now - last >= every || now < last;
+
 const gh = (args, input) => execFileSync('gh', args, { encoding: 'utf8', input, maxBuffer: 64 << 20 });
 
-function openPrs() {
-  const [owner, name] = REPO.split('/');
+function openPrs(repo) {
+  const [owner, name] = repo.split('/');
   const query = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){
     pullRequests(states:OPEN,first:100,after:$after){pageInfo{hasNextPage endCursor}
     nodes{number createdAt isCrossRepository authorAssociation reviewDecision labels(first:20){nodes{name}}
@@ -75,26 +83,30 @@ function openPrs() {
   return prs;
 }
 
-function close({ number }) {
-  gh(['pr', 'close', String(number), '--repo', REPO, '--comment', COMMENT]);
+function close({ number }, repo) {
+  gh(['pr', 'close', String(number), '--repo', repo, '--comment', COMMENT]);
+}
+
+/** Every open PR of `repo`: closes (or with close false only lists) the ones over the limit. Returns them. */
+export function closeOverLimit({ repo = REPO, close: doClose = true } = {}) {
+  const over = overLimit(openPrs(repo));
+  if (doClose) for (const o of over) close(o, repo);
+  return over;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const at = argv.indexOf('--pr');
-  const over = overLimit(openPrs());
   if (at >= 0) {
     const n = Number(argv[at + 1]);
     if (!Number.isInteger(n) || n <= 0) throw new Error('--pr needs a pull request number');
-    const hit = over.find((o) => o.number === n);
+    const hit = overLimit(openPrs(REPO)).find((o) => o.number === n);
     if (!hit) console.log(`#${n}: within the limit`);
-    else { close(hit); console.log(`#${n} (${hit.login}, ${hit.open} open): closed, over the limit`); }
+    else { close(hit, REPO); console.log(`#${n} (${hit.login}, ${hit.open} open): closed, over the limit`); }
   } else {
     const doClose = argv.includes('--close');
-    for (const o of over) {
-      if (doClose) close(o);
-      console.log(`#${o.number}\t${o.login}\t${o.open} open\t${doClose ? 'closed' : 'over the limit'}`);
-    }
+    const over = closeOverLimit({ close: doClose });
+    for (const o of over) console.log(`#${o.number}\t${o.login}\t${o.open} open\t${doClose ? 'closed' : 'over the limit'}`);
     console.log(`${over.length} pull request(s) over the limit${doClose ? ', closed' : ' (dry run; --close closes them)'}`);
   }
 }
