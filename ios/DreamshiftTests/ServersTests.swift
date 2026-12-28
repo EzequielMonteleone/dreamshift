@@ -89,5 +89,6 @@ final class ServersTests: XCTestCase {
         ServerFiles.drop("test:a")
         ServerFiles.restore("test:a")
         XCTAssertNil(d.string(forKey: key), "A added again starts empty")
+        ServerFiles.drop("test:b")
     }
 }

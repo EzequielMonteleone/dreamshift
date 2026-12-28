@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import LocalAuthentication
 import Security
 
 /// One saved server of this phone (Settings › Environments › Connection › Your servers, the quick switch in the task list). `id` is the phone's
@@ -164,6 +163,10 @@ enum ServerFiles {
     private static func vaultService(_ id: String) -> String { KeychainNames.vault + "." + hash(id) }
     private static func mine(_ key: String) -> Bool { keys.contains(key) || prefixes.contains { key.hasPrefix($0) } }
 
+    /// Whose state is in the usual place now (Store.connect); nil after the last server went. A late write for another
+    /// server (a reply that failed after a switch) goes into that server's kept state, never the live one (`keep`).
+    private(set) static var live: String?
+
     /// The current server's state goes into its own folder (a switch away from it).
     static func stash(_ id: String) {
         let fm = FileManager.default, d = dir(id), defaults = UserDefaults.standard
@@ -174,37 +177,61 @@ enum ServerFiles {
         var folder = root
         try? folder.setResourceValues(noBackup)
         let kept = defaults.dictionaryRepresentation().filter { mine($0.key) }
-        if let data = try? PropertyListSerialization.data(fromPropertyList: kept, format: .binary, options: 0) { try? data.write(to: d.appendingPathComponent("defaults.plist")) }
-        for k in kept.keys { defaults.removeObject(forKey: k) }
+        // The settings leave their place only once they are written down.
+        if write(kept, id) { for k in kept.keys { defaults.removeObject(forKey: k) } }
         for f in files { move(support.appendingPathComponent(f), to: d.appendingPathComponent(f)) }
-        renameVault(from: KeychainNames.vault, to: vaultService(id))
+        KeychainNames.rename(from: KeychainNames.vault, to: vaultService(id))
+        live = nil
     }
 
     /// The server's state comes back (none kept: it starts empty).
     static func restore(_ id: String) {
-        let d = dir(id), defaults = UserDefaults.standard
-        guard FileManager.default.fileExists(atPath: d.path) else { return }
-        if let data = try? Data(contentsOf: d.appendingPathComponent("defaults.plist")),
-           let kept = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
-            for (k, v) in kept { defaults.set(v, forKey: k) }
-        }
+        let d = dir(id)
+        guard let kept = read(id) else { return }
+        for (k, v) in kept { UserDefaults.standard.set(v, forKey: k) }
         for f in files { move(d.appendingPathComponent(f), to: support.appendingPathComponent(f)) }
-        renameVault(from: vaultService(id), to: KeychainNames.vault)
-        try? FileManager.default.removeItem(at: d)
+        // Sign-ins that could not move back (a locked phone) keep their folder, so drop and dropAll still find them.
+        if KeychainNames.rename(from: vaultService(id), to: KeychainNames.vault) { try? FileManager.default.removeItem(at: d) }
+        else { try? FileManager.default.removeItem(at: d.appendingPathComponent("defaults.plist")) }
     }
 
     /// The app moves from `old` to `next` (Store.connect): the demo's state is not kept.
     static func switched(from old: Pairing?, to next: Pairing) {
-        if let old { if old.isDemo { clearLive() } else { stash(old.id) } }
+        // The demo keeps no sign-ins: leaving it clears its settings and files, never the Keychain (after an update the
+        // real servers' sign-ins are still there).
+        if let old { if old.isDemo { clearLive(vault: false) } else { stash(old.id) } }
         if !next.isDemo { restore(next.id) }
+        live = next.id
     }
 
     /// What the current server left in the usual places goes (the demo's, or the last server's).
-    static func clearLive() {
+    static func clearLive(vault: Bool = true) {
         let defaults = UserDefaults.standard
         for k in defaults.dictionaryRepresentation().keys where mine(k) { defaults.removeObject(forKey: k) }
         for f in files { try? FileManager.default.removeItem(at: support.appendingPathComponent(f)) }
-        for name in KeychainNames.names(KeychainNames.vault) { deleteVault(name) }
+        if vault { for name in KeychainNames.names(KeychainNames.vault) { deleteVault(name) }; live = nil }
+    }
+
+    /// A kept setting of server `id` (nil: none, or the server is not kept).
+    static func kept(_ id: String, _ key: String) -> Any? { read(id)?[key] }
+
+    /// Sets a kept setting of server `id` (nil removes it); nothing when the server is no longer kept (it was removed).
+    static func keep(_ id: String, _ key: String, _ value: Any?) {
+        guard var all = read(id) else { return }
+        all[key] = value
+        write(all, id)
+    }
+
+    private static func read(_ id: String) -> [String: Any]? {
+        guard FileManager.default.fileExists(atPath: dir(id).path) else { return nil }
+        guard let data = try? Data(contentsOf: dir(id).appendingPathComponent("defaults.plist")) else { return [:] }
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] ?? [:]
+    }
+
+    @discardableResult
+    private static func write(_ all: [String: Any], _ id: String) -> Bool {
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: all, format: .binary, options: 0) else { return false }
+        return (try? data.write(to: dir(id).appendingPathComponent("defaults.plist"))) != nil
     }
 
     /// A removed server's kept state.
@@ -224,14 +251,6 @@ enum ServerFiles {
         guard fm.fileExists(atPath: from.path) else { return }
         try? fm.removeItem(at: to)
         try? fm.moveItem(at: from, to: to)
-    }
-
-    /// The protected sign-ins change only their service attribute (no secret is read, so no Face ID, as KeychainNames.migrate).
-    private static func renameVault(from: String, to: String) {
-        let ctx = LAContext()
-        ctx.interactionNotAllowed = true
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: from, kSecUseAuthenticationContext as String: ctx]
-        SecItemUpdate(q as CFDictionary, [kSecAttrService as String: to] as CFDictionary)
     }
 
     private static func deleteVault(_ service: String) {

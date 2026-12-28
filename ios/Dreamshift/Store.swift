@@ -487,7 +487,8 @@ final class Store: ObservableObject {
         let reply: PhoneJoin.Reply
         do { reply = try await PhoneJoin.token(m) } catch {
             // The key is used or bad: nothing of this join stays (another network's pairing keeps its own folder).
-            if !Servers.all.contains(where: { $0.id == m.serverId }) { MeshNet.forget(m) }
+            // What the phone kept for a server it left for this join goes with it too.
+            if !Servers.all.contains(where: { $0.id == m.serverId }) { MeshNet.forget(m); ServerFiles.drop(m.serverId) }
             throw error
         }
         let server = MeshServer(control: m.control, target: reply.target)
