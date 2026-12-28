@@ -522,7 +522,8 @@ final class Store: ObservableObject {
         let next = Servers.drop(id)
         servers = Servers.all
         // After the switch below, which first puts the current server's state into its folder.
-        defer { if !keepData { ServerFiles.drop(id) } }
+        // With no switch (no server was loaded), the removed server's state is still in place: it goes too.
+        defer { if !keepData { if ServerFiles.live == id { ServerFiles.clearLive() }; ServerFiles.drop(id) } }
         if !keepData {
             let all: String? = servers.isEmpty ? nil : id
             MessageOutbox.shared.forget(sid: all)

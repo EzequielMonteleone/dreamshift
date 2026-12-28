@@ -77,7 +77,8 @@ final class ServersTests: XCTestCase {
 
     /// A server's draft stays with it across a switch and goes when the server is removed (ServerFiles, as Android's).
     func testServerDraftFollowsSwitchAndGoesOnRemove() {
-        let d = UserDefaults.standard, key = "draft.servers-test"
+        let d = UserDefaults.standard, key = "draft.servers-test", before = ServerFiles.live
+        defer { ServerFiles.live = before }
         d.set("for A", forKey: key)
         ServerFiles.stash("test:a")
         ServerFiles.restore("test:b")

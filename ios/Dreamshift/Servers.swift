@@ -175,14 +175,19 @@ enum ServerFiles {
     /// At start (Store.init): the current server changed without the app's switch (a notification's open while no app
     /// ran, Push.switchTo), so the state in place is the one before's: it goes aside and the current one's comes back.
     static func started(on p: Pairing?) {
+        // The first start after this update: the state in place is the current server's (written down before anything
+        // changes the current server).
+        if UserDefaults.standard.object(forKey: liveKey) == nil { live = Servers.currentId }
         guard let p, let l = live, l != p.id else { return }
-        stash(l)
-        if !p.isDemo { restore(p.id) }
+        let moved = stash(l)
+        if !p.isDemo { restore(p.id, vault: moved) }
         live = p.id
     }
 
-    /// The current server's state goes into its own folder (a switch away from it).
-    static func stash(_ id: String) {
+    /// The current server's state goes into its own folder (a switch away from it). False when its protected sign-ins
+    /// could not move (a locked phone): the next server's then stay in their own place (`restore`), so none mix.
+    @discardableResult
+    static func stash(_ id: String) -> Bool {
         let fm = FileManager.default, d = dir(id), defaults = UserDefaults.standard
         try? fm.removeItem(at: d)
         try? fm.createDirectory(at: d, withIntermediateDirectories: true)
@@ -194,12 +199,13 @@ enum ServerFiles {
         // The settings leave their place only once they are written down.
         if write(kept, id) { for k in kept.keys { defaults.removeObject(forKey: k) } }
         for f in files { move(support.appendingPathComponent(f), to: d.appendingPathComponent(f)) }
-        if !KeychainNames.rename(from: KeychainNames.vault, to: vaultService(id)) { NSLog("ServerFiles: the protected sign-ins could not be put aside now") }
+        let moved = KeychainNames.rename(from: KeychainNames.vault, to: vaultService(id))
         live = nil
+        return moved
     }
 
     /// The server's state comes back (none kept: it starts empty).
-    static func restore(_ id: String) {
+    static func restore(_ id: String, vault: Bool = true) {
         // Nothing of the server before stays in the usual place (as Android's restore), also when this one kept nothing.
         clearLive(vault: false)
         let d = dir(id)
@@ -207,7 +213,7 @@ enum ServerFiles {
         for (k, v) in kept { UserDefaults.standard.set(v, forKey: k) }
         for f in files { move(d.appendingPathComponent(f), to: support.appendingPathComponent(f)) }
         // Sign-ins that could not move back (a locked phone) keep their folder, so drop and dropAll still find them.
-        if KeychainNames.rename(from: vaultService(id), to: KeychainNames.vault) { try? FileManager.default.removeItem(at: d) }
+        if vault && KeychainNames.rename(from: vaultService(id), to: KeychainNames.vault) { try? FileManager.default.removeItem(at: d) }
         else { try? FileManager.default.removeItem(at: d.appendingPathComponent("defaults.plist")) }
     }
 
@@ -215,11 +221,12 @@ enum ServerFiles {
     static func switched(from old: Pairing?, to next: Pairing) {
         // The demo keeps no sign-ins: leaving it clears its settings and files, never the Keychain (after an update the
         // real servers' sign-ins are still there).
-        if let old { if old.isDemo { clearLive(vault: false) } else { stash(old.id) } }
+        var moved = true
+        if let old { if old.isDemo { clearLive(vault: false) } else { moved = stash(old.id) } }
         // No server loaded (its sign-in was unreadable at start), but a server's state still in place: the same one stays,
         // another one's goes aside first.
-        else if let l = live { if l == next.id { return }; stash(l) }
-        if !next.isDemo { restore(next.id) }
+        else if let l = live { if l == next.id { return }; moved = stash(l) }
+        if !next.isDemo { restore(next.id, vault: moved) }
         live = next.id
     }
 
