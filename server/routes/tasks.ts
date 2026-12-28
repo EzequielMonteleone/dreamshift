@@ -2362,7 +2362,8 @@ export function register(router: Router) {
           const by = byOf(ctx, task.id);
           if (by.foreign) activity(task.id, 'resume', 'Resumed', { by });
           resumeStopped(task.id);
-          void sendAs(ctx, task.id, 'Continue.', 'continue');
+          // It goes on with the request before it (a `resume` row): a later Stop ends that request, not "Continue."
+          void send(task.id, 'Continue.', 'continue', 'person', undefined, { person: actorPerson(ctx) ?? null, resume: true });
           return json(res, 200, { ok: true });
         }
         if (action === 'rename') {

@@ -179,7 +179,9 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, resumeStopped } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow } = await import('./runner.ts');
+const { callApi } = await import('./tools.ts');
+const { stopNoteText } = await import('./stopnote.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -205,9 +207,11 @@ function reads(engine: Engine, unit: string, k: number): string[] {
   if (!fs.existsSync(f)) return [];
   return fs.readFileSync(f, 'utf8').trim().split('\n').filter((l) => l.startsWith('read:')).map((l) => l.slice('read:'.length));
 }
+/** A read with its line breaks as spaces (the fake Claude Code logs it so). */
+const flat = (r: string) => r.replace(/\s+/g, ' ').trim();
+/** What the agent reads after a Stop: the stop note naming what it ended (stopnote.ts), then the message. */
+const noted = (ended: string[], message: string) => flat(`${stopNoteText(ended)} ${message}`);
 /** Every message the task's sessions read, in order. */
-/** A read without the stop note's fixed sentence (stopnote.ts): the requests it names, then the message. */
-const withoutStopNote = (r: string) => r.replace(/^\(Stop was pressed on these requests[^:]*:\s*/, '').replace(/\s+/g, ' ');
 const allReads = (engine: Engine, unit: string) => [0, 1, 2, 3].flatMap((k) => reads(engine, unit, k));
 const sessions = (engine: Engine, unit: string) => fs.readdirSync(log).filter((f) => new RegExp(`^${unit}\\.${engine === 'codex' ? 'codex\\.' : ''}\\d+\\.${engine === 'codex' ? 'start' : 'events'}$`).test(f)).length;
 const stoppedRows = (id: string) => store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
@@ -246,19 +250,24 @@ describe('a message after Stop', { concurrency: true }, () => {
       // Then: the next session reads the message, after the Stopped row, and the task works again. Each engine first
       // hears that the stopped request ended (stopnote.ts, #5785).
       await until('the agent read "do X instead"', () => reads(engine, unit, 1).length > 0);
-      assert.deepEqual({ read: reads(engine, unit, 1).map(withoutStopNote), stopped: stoppedRows(id), status: store.getTask(id)?.status }, { read: ['- start the long job) do X instead'], stopped: 1, status: 'working' });
+      assert.deepEqual({ read: reads(engine, unit, 1).map(flat), stopped: stoppedRows(id), status: store.getTask(id)?.status }, { read: [noted(['start the long job'], 'do X instead')], stopped: 1, status: 'working' });
       await finish(engine, id, unit);
     });
 
-    test(`${engine}: Resume after Stop goes on with the stopped request, without the stop note`, async () => {
+    test(`${engine}: Resume after Stop goes on with the stopped request; a Stop after it ends that request again`, async () => {
       const { id, unit } = await working(engine);
       stop(id);
       await until('the stopped turn ended', () => !isRunning(id));
-      // When: Resume (routes/tasks.ts action resume).
-      resumeStopped(id);
-      void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
+      // When: Resume, then Stop once the resumed turn is at work, then a new message.
+      assert.equal((await callApi({ person: 'sam', actor: { kind: 'person', person: 'sam' } }, 'POST', `/api/tasks/${id}/resume`, {})).status, 200);
       await until('the agent read "Continue."', () => reads(engine, unit, 1).length > 0);
-      assert.deepEqual(reads(engine, unit, 1), ['Continue.']);
+      await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
+      stop(id);
+      await until('the resumed turn ended', () => !isRunning(id));
+      void send(id, 'do Y', 'continue', 'person', undefined, SAM);
+      await until('the agent read "do Y"', () => reads(engine, unit, 2).length > 0);
+      // Then: Resume carried the request on (no note); the second Stop ended it, not "Continue.".
+      assert.deepEqual([reads(engine, unit, 1), reads(engine, unit, 2).map(flat)], [['Continue.'], [noted(['start the long job'], 'do Y')]]);
       await finish(engine, id, unit);
     });
 
@@ -309,8 +318,8 @@ describe('a message after Stop', { concurrency: true }, () => {
       // Then
       await until('the agent read "do X instead"', () => reads(engine, unit, 1).length > 0);
       assert.deepEqual(
-        { read: reads(engine, unit, 1).map(withoutStopNote), stopped: stoppedRows(id), errors: store.getEvents(id).filter((e) => e.kind === 'error').length },
-        { read: ['- start the long job) do X instead'], stopped: 1, errors: 0 },
+        { read: reads(engine, unit, 1).map(flat), stopped: stoppedRows(id), errors: store.getEvents(id).filter((e) => e.kind === 'error').length },
+        { read: [noted(['start the long job'], 'do X instead')], stopped: 1, errors: 0 },
       );
       await finish(engine, id, unit);
     });
@@ -356,7 +365,7 @@ describe('a message after Stop', { concurrency: true }, () => {
       assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', 'and in Rome'], queued: true });
       void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
       await until('the agent read the next message', () => reads(engine, unit, 2).length > 0);
-      assert.match(withoutStopNote(reads(engine, unit, 2).join(' ')), /^- start the long job - what is the weather\) keep the old logo and in Rome Continue\.$/);
+      assert.equal(flat(reads(engine, unit, 2).join(' ')), noted(['what is the weather'], 'keep the old logo and in Rome Continue.'));
       // Once read, a Stop does not queue them again.
       await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
       stop(id);
@@ -400,7 +409,7 @@ describe('a message after Stop', { concurrency: true }, () => {
       stop(id);
       // Then
       await until('the agent read "do X instead"', () => reads(engine, unit, 1).length > 0);
-      assert.deepEqual({ read: reads(engine, unit, 1).map(withoutStopNote), stopped: stoppedRows(id) }, { read: ['- start the long job) do X instead'], stopped: 1 });
+      assert.deepEqual({ read: reads(engine, unit, 1).map(flat), stopped: stoppedRows(id) }, { read: [noted(['start the long job'], 'do X instead')], stopped: 1 });
       await finish(engine, id, unit);
     });
 
@@ -416,8 +425,8 @@ describe('a message after Stop', { concurrency: true }, () => {
       await until('the agent read "do X instead"', () => allReads(engine, unit).some((r) => r.includes('do X instead')));
       await finish(engine, id, unit);
       assert.deepEqual(
-        { read: allReads(engine, unit).filter((r) => r.includes('do X instead')).map(withoutStopNote), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id) },
-        { read: ['- start the long job) do X instead'], sentNow: 0, stopped: 1 },
+        { read: allReads(engine, unit).filter((r) => r.includes('do X instead')).map(flat), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id) },
+        { read: [noted(['start the long job'], 'do X instead')], sentNow: 0, stopped: 1 },
       );
     });
 
@@ -448,7 +457,7 @@ describe('a message after Stop', { concurrency: true }, () => {
     await until('the agent read the answer', () => reads('codex', unit, 1).length > 0);
     await finish('codex', id, unit);
     assert.deepEqual(
-      { startsWithKeep: withoutStopNote(reads('codex', unit, 1)[0]).startsWith('- start the long job) Keep'), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id), sessions: sessions('codex', unit) },
+      { startsWithKeep: flat(reads('codex', unit, 1)[0]).startsWith(noted(['start the long job'], 'Keep')), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id), sessions: sessions('codex', unit) },
       { startsWithKeep: true, sentNow: 0, stopped: 1, sessions: 2 },
     );
   });

@@ -1857,7 +1857,8 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   // Not the Inbox manager: a fixed Bot, shown in the Bots views (inboxmanager.ts).
   if (task.channel === 'inbox' && by === 'person' && !task.listed && !isManagerTask(task)) task = updateTask(taskId, { listed: true }) ?? task;
   // Incognito (incognito.ts): the agent reads the person's own words and nothing else. What Dreamshift would say by
-  // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart).
+  // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart). One exception
+  // is in runTurn: the stop note (stopnote.ts), the person's own requests with one fixed sentence.
   if (task.incognito && by !== 'person' && !opts.verbatim) text = INCOGNITO_CONTINUE;
   if (task.incognito) opts = { ...opts, explain: undefined };
   const gate = voiceGate(taskId, opts.voice?.id, opts.hold);
@@ -2491,7 +2492,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
   // A request the person stopped is still in the agent's session as if unfinished: every engine hears that it ended
   // when this turn goes on with earlier work (a restart, "Continue where you stopped") or follows the Stop (stopnote.ts).
-  const stopped = command || run.compactOnly ? '' : stopNote(getEvents(task.id));
+  // Not in a fresh scheduled run: its own session never held the stopped request.
+  const stopped = command || run.compactOnly || fresh ? '' : stopNote(getEvents(task.id));
   if (stopped) message = `${stopped}\n\n${message}`;
 
   // The step list's rule before each message, as Claude Code gets it from its prompt hook (stepListHooks): the other
@@ -6317,8 +6319,7 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   if (outcome.aborted) {
-    markStopped(taskId, run);
-    stoppedRow(taskId);
+    stoppedRow(taskId, endedBy(taskId, run));
     // Messages sent while the stopped engine shut down (stop() dropped the ones from before): they start the next turn.
     if (pending.length) {
       await startPending();
@@ -7328,32 +7329,37 @@ export async function laterTitle(taskId: string, reply?: string) {
   renameForLater(taskId, title);
 }
 
-/** The request a Stop ended (`stopped`, stopnote.ts): the last one the agent had read when the stopped turn ended, also
- *  when that turn only went on with it (a restart's note, "Continue where you stopped"). A turn whose engine read
- *  nothing ends none: its message stays Queued and goes to the next turn (#8168). */
-function markStopped(taskId: string, run: Run) {
+/** The requests a Stop ended (stopnote.ts): every one the agent had read in the stopped turn. A turn that only went on
+ *  with earlier work (a restart's note, Resume) ended the request before it. A turn whose engine read nothing ended
+ *  none: its message stays Queued and goes to the next turn (#8168). */
+function endedBy(taskId: string, run: Run): string[] {
   const evs = getEvents(taskId);
   const first = new Set(run.first?.evIds ?? []);
   const from = evs.findIndex((e) => first.has(e.id));
-  if (from < 0) return;
+  if (from < 0) return [];
   const unread = new Set((getTask(taskId)?.unread ?? []).flatMap((u) => u.evIds ?? []));
-  const read = (e: ChatEvent) => e.kind === 'user' && !e.hidden && !e.queued && !unread.has(e.id);
-  if (!evs.slice(from).some(read)) return;
-  const ended = evs.findLast((e) => read(e) && e.kind === 'user' && !e.resume);
-  if (ended) patchEvent(taskId, ended.id, { stopped: true });
+  const read = (e: ChatEvent): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user' && !e.hidden && !e.queued && !unread.has(e.id);
+  const turn = evs.slice(from).filter(read);
+  if (!turn.length) return [];
+  const asked = turn.filter((e) => !e.resume);
+  if (asked.length) return asked.map((e) => e.id);
+  const before = evs.slice(0, from).findLast((e) => read(e) && !e.resume);
+  return before ? [before.id] : [];
 }
 
-/** Resume after a Stop: the agent goes on with the request the Stop ended, so it no longer counts as ended. */
+/** Resume after a Stop: the agent goes on with what that Stop ended, so it is no longer ended. Only right after the
+ *  Stop (Resume also shows after an error), and only that Stop's requests. */
 export function resumeStopped(taskId: string) {
-  const ended = getEvents(taskId).findLast((e) => e.kind === 'user' && e.stopped);
-  if (ended) patchEvent(taskId, ended.id, { stopped: false });
+  if (getTask(taskId)?.pending !== 'stopped') return;
+  const last = getEvents(taskId).findLast((e) => e.kind === 'activity' && !e.hidden && !!e.ended);
+  if (last?.kind === 'activity' && last.ended?.length) patchEvent(taskId, last.id, { ended: [] });
 }
 
 /** The "Stopped" row, naming who stopped the task when it was not its own person. */
-function stoppedRow(taskId: string) {
+function stoppedRow(taskId: string, ended: string[] = []) {
   const by = stoppedBy.get(taskId);
   stoppedBy.delete(taskId);
-  activity(taskId, 'stop', 'Stopped', { by });
+  activity(taskId, 'stop', 'Stopped', { by, ended });
 }
 
 export function stop(taskId: string, by?: ActBy) {
@@ -8154,6 +8160,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   const t = getTask(taskId)!;
   const snap = (t.relay ?? null) as RelaySnap | null;
   const unit = run?.unit ?? snap?.unit;
+  const ended = run ? endedBy(taskId, run) : [];
   // A Codex run is gone once let go: what it had not read is in the snapshot then.
   const given = run ? takeLeft(run) : (snap?.run.unread ?? []).map(([, p]) => p);
   const unread = [...after, ...given, ...t.queue.map((q) => ({ text: q.text, evIds: q.evIds ?? [] }))];
@@ -8168,7 +8175,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   keepUnread(taskId, unread);
   endSubagents(taskId);
   if (t.status === 'archived') return;
-  stoppedRow(taskId);
+  stoppedRow(taskId, ended);
   updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
 }
 
