@@ -30,6 +30,9 @@ for (const c of cases.quoteSources)
 test('quoteSources: a quote written as HTML keeps its place, so the next quote gets its own Markdown', () => {
   const md = '<blockquote>one<blockquote>inner</blockquote></blockquote>\n\n> two **b**\n\n- item\n\n  > three';
   assert.deepEqual(quoteSources(marked.lexer(md)), [null, 'two **b**', 'three']);
+  // One depth across the walk: a tag opened in one HTML block and closed in another, one in a table cell, one in a comment.
+  const across = '<blockquote>\n\nopen\n\n</blockquote>\n\n| a |\n|---|\n| <blockquote>x</blockquote> |\n\n<!-- <blockquote> -->\n\n> after';
+  assert.deepEqual(quoteSources(marked.lexer(across)), [null, null, 'after']);
 });
 test('extraLinks drops links shown as rows', () => {
   const links = [

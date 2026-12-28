@@ -60,10 +60,16 @@
     {"name": "an image's address and a heading's text", "md": "## Sign **now**\n![Plan](https://x.example.com/p.png)", "copy": "Sign now\nhttps://x.example.com/p.png"},
     {"name": "a quote inside the quote reads without its mark", "md": "> inner **b**\nouter", "copy": "inner b\nouter"},
     {"name": "nested list and code keep their indent", "md": "- a\n  - b\n```\n    x = 1\n```", "copy": "- a\n  - b\n    x = 1"},
-    {"name": "a no-break space after a dash is no list", "md": "-\u00a0not a list\n- a list", "copy": "-\u00a0not a list\n- a list"}
+    {"name": "a no-break space after a dash is no list", "md": "-\u00a0not a list\n- a list", "copy": "-\u00a0not a list\n- a list"},
+    {"name": "what is no link in Markdown stays as written, its address is never lost", "md": "[Report](https://a.example/My Report.pdf)\n[Sign here](https://a.example/x \"open)", "copy": "[Report](https://a.example/My Report.pdf)\n[Sign here](https://a.example/x \"open)"},
+    {"name": "a link's address ends at an ASCII space only, a no-break space is part of it", "md": "[a](https://a.example/x\u00a0y) and [b](https://a.example/x \"t\") and [n](https://a.example/x\u00a0y)", "copy": "https://a.example/x\u00a0y and https://a.example/x and https://a.example/x\u00a0y"},
+    {"name": "www, a closing bracket and an apostrophe after the host", "md": "www.example.com/a, (see https://a.example/wiki/A_(b)) and https://example.com's page", "copy": "www.example.com/a, (see https://a.example/wiki/A_(b)) and https://example.com's page"},
+    {"name": "an address in angle brackets and titles in single quotes or brackets", "md": "[c](<https://a.example/a b>) [d](https://a.example/d 'T') [e](https://a.example/e (T))", "copy": "https://a.example/a b https://a.example/d https://a.example/e"},
+    {"name": "a fence under a list item and code at the start keep their lines and indent", "md": "```\n    x = 1\n```\n- a\n  - b\n    ```\n    run __init__.py **x**\n    ```", "copy": "    x = 1\n- a\n  - b\n    run __init__.py **x**"}
   ],
   "quoteSources": [
     {"name": "indent and code inside a quote stay, a nested quote keeps its inner mark", "md": "> - a\n>   - b\n> ```\n>     x = 1\n> ```\n\ntext\n\n>> nested\n> outer", "sources": ["- a\n  - b\n```\n    x = 1\n```", "> nested\nouter"]},
-    {"name": "one space after the mark goes, no more", "md": ">  two\n> x\n>y", "sources": [" two\nx\ny"]}
+    {"name": "one space after the mark goes, no more", "md": ">  two\n> x\n>y", "sources": [" two\nx\ny"]},
+    {"name": "a tab after the mark counts to the next stop of 4", "md": ">\t- a\n>\t\t- b\n> ```\n>\tx = 1\n> ```", "sources": ["  - a\n      - b\n```\n  x = 1\n```"]}
   ]
 }

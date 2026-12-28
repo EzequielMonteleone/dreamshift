@@ -108,9 +108,11 @@ object CardParts {
 
     /** In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address (it ends at
      *  punctuation outside ASCII, `urlChar` of web/urlfind.ts), an escaped sign (web/cardparts.ts `QUOTE_PARTS`). The
-     *  spaces are the web's `\s`: Java's leaves out the no-break and other Unicode spaces. */
-    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?://[^\s<>`]+)>|((?:https?://|www\.)(?:(?![\s\p{Z}\uFEFF<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])""")
-    private val FENCE = Regex("""^ {0,3}(`{3,}|~{3,})""")
+     *  spaces around an address are the web's `\s` (Java's leaves out the no-break and other Unicode spaces); a link's
+     *  address and title are split by ASCII spaces only, as in CommonMark. Last: what looks like a link but is none (a
+     *  space in the address, an open title) is kept as written. */
+    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?://[^\s\p{Z}\uFEFF<>`]+)>|((?:https?://|www\.)(?:(?![\s\p{Z}\uFEFF<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))""")
+    private val FENCE = Regex("""^[ \t]*(`{3,}|~{3,})""")
     /** A list's mark and the spaces or tabs after it (a no-break space is text). */
     private val LIST_MARK = Regex("""^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+""")
     private val HELD = Regex("\u0001(\\d+)\u0001")
@@ -153,23 +155,38 @@ object CardParts {
             fun hold(s: String): String { held.add(s); return "\u0001${held.size - 1}\u0001" }
             val marked = QUOTE_PARTS.replace(rest) { m ->
                 val g = m.groups
-                g[1]?.value ?: g[6]?.value?.let { hold(it) } ?: g[5]?.value?.let { bare -> linkEnd(bare).let { hold(it) + bare.substring(it.length) } }
+                g[1]?.value ?: g[7]?.let { hold(m.value) } ?: g[6]?.value?.let { hold(it) } ?: g[5]?.value?.let { bare -> linkEnd(bare).let { hold(it) + bare.substring(it.length) } }
                     ?: hold(g[2]?.value ?: g[3]?.value ?: g[4]?.value.orEmpty())
             }
             val text = HELD.replace(Cards.noMarks(marked).trim()) { held.getOrNull(it.groupValues[1].toInt()) ?: it.value }
             lines.add(if (list != null) "${list.groupValues[1]}${list.groups[2]?.value ?: "-"} $text" else text)
         }
-        return lines.joinToString("\n").trim()
+        // Only empty lines go at the ends: a code line keeps its indent.
+        return lines.joinToString("\n").replace(EDGE_LINES, "")
     }
 
+    private val EDGE_LINES = Regex("""^(?:[ \t]*\n)+|(?:\n[ \t]*)+$""")
+
     /** A card's quote that starts at `lines[at]` (a line starting with `>`): its Markdown, each line without its `>` and
-     *  the one space or tab after it (as marked reads a quote on the web), and the index after it. */
+     *  one space after it, a tab there counted to the next stop of 4 as marked does on the web, and the index after it. */
     fun quoteAt(lines: List<String>, at: Int): Pair<String, Int> {
         var i = at
         val q = mutableListOf<String>()
         while (i < lines.size && lines[i].trimStart().startsWith(">")) {
-            val l = lines[i++].trimStart().removePrefix(">")
-            q += if (l.startsWith(" ") || l.startsWith("\t")) l.substring(1) else l
+            val line = lines[i++]
+            var col = 0
+            var k = 0
+            while (line[k] != '>') { col = if (line[k] == '\t') col + 4 - col % 4 else col + 1; k++ }
+            col++
+            k++
+            val lead = StringBuilder()
+            while (k < line.length && (line[k] == ' ' || line[k] == '\t')) {
+                val w = if (line[k] == '\t') 4 - col % 4 else 1
+                repeat(w) { lead.append(' ') }
+                col += w
+                k++
+            }
+            q += lead.toString().removePrefix(" ") + line.substring(k)
         }
         return q.joinToString("\n") to i
     }

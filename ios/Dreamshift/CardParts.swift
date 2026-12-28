@@ -133,9 +133,11 @@ enum CardParts {
 
     /// In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address (it ends at
     /// punctuation outside ASCII, `urlChar` of web/urlfind.ts), an escaped sign (web/cardparts.ts `QUOTE_PARTS`). The
-    /// spaces are the web's `\s` (ICU's leaves out the vertical tab and U+FEFF).
-    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?://[^\s<>`]+)>|((?:https?://|www\.)(?:(?![\s\x{0B}\x{FEFF}<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])"#)
-    private static let fence = try! NSRegularExpression(pattern: #"^ {0,3}(`{3,}|~{3,})"#)
+    /// spaces around an address are the web's `\s` (ICU's leaves out the vertical tab and U+FEFF); a link's address and
+    /// title are split by ASCII spaces only, as in CommonMark. Last: what looks like a link but is none (a space in the
+    /// address, an open title) is kept as written.
+    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?://[^\s\x{0B}\x{FEFF}<>`]+)>|((?:https?://|www\.)(?:(?![\s\x{0B}\x{FEFF}<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
+    private static let fence = try! NSRegularExpression(pattern: #"^[ \t]*(`{3,}|~{3,})"#)
     /// A list's mark and the spaces or tabs after it (a no-break space is text).
     private static let listMark = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+"#)
     private static let held = try! NSRegularExpression(pattern: #"\x{1}(\d+)\x{1}"#)
@@ -183,6 +185,7 @@ enum CardParts {
             for m in quoteParts.matches(in: rest, range: NSRange(location: 0, length: rs.length)) {
                 text += rs.substring(with: NSRange(location: at, length: m.range.location - at))
                 if let code = group(m, 1, rs) { text += code }
+                else if group(m, 7, rs) != nil { text += hold(rs.substring(with: m.range)) }
                 else if let sign = group(m, 6, rs) { text += hold(sign) }
                 else if let bare = group(m, 5, rs) { let url = linkEnd(bare); text += hold(url) + String(bare.dropFirst(url.count)) }
                 else { text += hold(group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? "") }
@@ -200,19 +203,30 @@ enum CardParts {
             out += plain.substring(from: from)
             if let list { lines.append((group(list, 1, ns) ?? "") + (group(list, 2, ns) ?? "-") + " " + out) } else { lines.append(out) }
         }
-        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only empty lines go at the ends: a code line keeps its indent.
+        return lines.joined(separator: "\n").replacingOccurrences(of: #"^(?:[ \t]*\n)+|(?:\n[ \t]*)+$"#, with: "", options: .regularExpression)
     }
 
     /// A card's quote that starts at `lines[at]` (a line starting with `>`): its Markdown, each line without its `>` and
-    /// the one space or tab after it (as marked reads a quote on the web), and the index after it.
+    /// one space after it, a tab there counted to the next stop of 4 as marked does on the web, and the index after it.
     static func quoteAt(_ lines: [String], _ at: Int) -> (source: String, next: Int) {
         var i = at
         var q: [String] = []
-        while i < lines.count {
-            let l = lines[i].drop { $0.isWhitespace }
-            guard l.hasPrefix(">") else { break }
-            let rest = l.dropFirst()
-            q.append(String(rest.first == " " || rest.first == "\t" ? rest.dropFirst() : rest))
+        while i < lines.count, lines[i].drop(while: { $0.isWhitespace }).hasPrefix(">") {
+            let chars = Array(lines[i])
+            var col = 0
+            var k = 0
+            while chars[k] != ">" { col = chars[k] == "\t" ? col + 4 - col % 4 : col + 1; k += 1 }
+            col += 1
+            k += 1
+            var lead = ""
+            while k < chars.count, chars[k] == " " || chars[k] == "\t" {
+                let w = chars[k] == "\t" ? 4 - col % 4 : 1
+                lead += String(repeating: " ", count: w)
+                col += w
+                k += 1
+            }
+            q.append(String(lead.dropFirst(lead.hasPrefix(" ") ? 1 : 0)) + String(chars[k...]))
             i += 1
         }
         return (q.joined(separator: "\n"), i)

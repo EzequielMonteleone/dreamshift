@@ -34,12 +34,14 @@ export function linkLine(src: string): LinkLine | null {
 /** In a line of a quote: a code span (kept as is); a link's address, `[label](url "title")` (an image too, the address
  *  also in `<…>`), `<url>` or a bare `https://…`/`www.…` address (`urlChar`: it ends at punctuation outside ASCII); a
  *  sign escaped with `\\`. */
-// \x60 is the backtick.
+// \x60 is the backtick. A link's address and title are split by ASCII spaces only, as in CommonMark (a no-break
+// space is part of the address). Last: what looks like a link but is none in Markdown (a space in the address, an open
+// title) is kept as written, so its address never turns into its label.
 const QUOTE_PARTS = new RegExp(
-  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\(\s*(?:<([^<>\n]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)|<(https?:\/\/[^\s<>\x60]+)>|((?:https?:\/\/|www\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])`,
+  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?:\/\/[^\s<>\x60]+)>|((?:https?:\/\/|www\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
   'gu',
 );
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 // A list's mark and the spaces or tabs after it (Markdown: never another space, so a no-break space is text).
 const LIST_MARK = /^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+/;
 // An address or an escaped sign waits as \u0001<n>\u0001 while the marks go (`unmarkedLine`), so a `_`, `*` or
@@ -69,8 +71,9 @@ export function quoteCopy(md: string): string {
     const hold = (s: string) => `\u0001${held.push(s) - 1}\u0001`;
     const rest = (list ? line.slice(list[0].length) : line).replace(
       QUOTE_PARTS,
-      (_all, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string) => {
+      (all, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string, loose?: string) => {
         if (code !== undefined) return code;
+        if (loose !== undefined) return hold(all);
         if (sign !== undefined) return hold(sign);
         if (bare === undefined) return hold(angle ?? dest ?? auto ?? '');
         const url = urlEnd(bare, true);
@@ -80,7 +83,8 @@ export function quoteCopy(md: string): string {
     const text = unmarkedLine(rest).replace(HELD, (all, n: string) => held[Number(n)] ?? all);
     lines.push(list ? `${list[1]}${list[2] ?? '-'} ${text}` : text);
   }
-  return lines.join('\n').trim();
+  // Only empty lines go at the ends: a code line keeps its indent.
+  return lines.join('\n').replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '');
 }
 
 /** The Markdown of each outermost quote in `tokens` (marked's lexer), in the order the HTML has them. A <blockquote>
@@ -88,27 +92,27 @@ export function quoteCopy(md: string): string {
  *  text), so every later quote still gets its own Markdown. */
 export function quoteSources(tokens: Token[]): (string | null)[] {
   const out: (string | null)[] = [];
+  // HTML <blockquote> tags may open in one token and close in a later one (or sit inline in a paragraph): one depth
+  // for the whole walk. A tag inside a comment is no tag.
+  let depth = 0;
+  const html = (raw: string) => {
+    for (const m of raw.replace(/<!--[\s\S]*?(?:-->|$)/g, '').matchAll(/<(\/?)blockquote\b[^>]*>/gi)) {
+      if (m[1]) depth = Math.max(0, depth - 1);
+      else if (depth++ === 0) out.push(null);
+    }
+  };
   const walk = (list: Token[]) => {
     for (const t of list) {
-      if (t.type === 'blockquote') out.push((t as Tokens.Blockquote).text);
-      else if (t.type === 'html') out.push(...Array<null>(htmlQuotes(t.raw)).fill(null));
+      if (t.type === 'blockquote') {
+        if (depth === 0) out.push((t as Tokens.Blockquote).text);
+      } else if (t.type === 'html') html(t.raw);
       else if ('items' in t) walk((t as Tokens.List).items);
+      else if ('rows' in t) for (const row of [(t as Tokens.Table).header, ...(t as Tokens.Table).rows]) for (const c of row) walk(c.tokens);
       else if ('tokens' in t && t.tokens) walk(t.tokens);
     }
   };
   walk(tokens);
   return out;
-}
-
-/** How many outermost <blockquote> elements a piece of HTML opens. */
-function htmlQuotes(html: string): number {
-  let depth = 0;
-  let n = 0;
-  for (const m of html.matchAll(/<(\/?)blockquote\b[^>]*>/gi)) {
-    if (m[1]) depth = Math.max(0, depth - 1);
-    else if (depth++ === 0) n++;
-  }
-  return n;
 }
 
 /** The site a link row names under its label: host and path, without "www." and the query. */
