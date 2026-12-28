@@ -385,7 +385,7 @@ fun NewTaskScreen(
             current = cwd,
             noneLabel = tr("Automatic"),
             noneValue = NewTask.AUTO,
-            onPick = { picked -> cwd = picked ?: NewTask.AUTO; pickingFolder = false },
+            onPick = { folder -> cwd = folder ?: NewTask.AUTO; pickingFolder = false },
             onDismiss = { pickingFolder = false },
         )
     }
