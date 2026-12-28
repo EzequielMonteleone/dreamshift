@@ -1247,7 +1247,7 @@ export function readMinted(body: unknown, now = Date.now()): Minted {
   return out;
 }
 
-// COMPAT-UNTIL 2027-07-02: apps from before the device minted (UPDATE_TO_MINT)
+// COMPAT-UNTIL 2027-07-05: apps from before the device minted (UPDATE_TO_MINT)
 /** Why an answer without a mint is refused (an app from before the device minted). */
 export const UPDATE_TO_MINT = 'Update the Dreamshift app on this device to approve this connector: the device now refreshes its sign-in itself and hands over only a short-lived access token. The request stays open for a device that can.';
 
@@ -2127,7 +2127,7 @@ export function phoneView(person: string) {
     fills: freeFillsOf(person),
     grants: loginGrantsOf(person).map((g) => ({
       ...g,
-      // COMPAT-UNTIL 2027-07-02: iPhone builds before login_change (no vaults for a change)
+      // COMPAT-UNTIL 2027-07-05: iPhone builds before login_change (no vaults for a change)
       // A change opens no vault token on the phone (it signs the change): iPhone builds before login_change opened a
       // token for every vault listed here and failed on a free vault with "not set up for this iPhone".
       ...(g.kind === 'change' ? { vaults: [] } : {}),
