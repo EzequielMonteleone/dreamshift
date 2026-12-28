@@ -30,6 +30,13 @@ test('one mask: passwords in flags, pairs and URLs are hidden in a transcript to
   assert.equal(scrubSecrets(`gh secret set NPM_TOKEN --body ${pw}`), 'gh secret set NPM_TOKEN --body [hidden]');
 });
 
+test('a name may begin with its hyphen: a -pwd flag is hidden, the shell folder PWD stays', () => {
+  const pw = ['hunter', '2xyz'].join('');
+  assert.equal(scrubSecrets(`app -pwd=${pw} --pwd=${pw}`), 'app -pwd=[hidden] --pwd=[hidden]');
+  assert.equal(scrubSecrets(`{"-pwd": "${pw}"}`), '{"-pwd": "[hidden]"}');
+  assert.equal(scrubSecrets('PWD=/srv/app OLDPWD=/srv'), 'PWD=/srv/app OLDPWD=/srv');
+});
+
 test('ordinary chat text and commit ids stay as they are', () => {
   const text = 'Merged 81e669d14a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d, tests pass: 12 of 12, see server/runner.ts:120.';
   assert.equal(scrubSecrets(text), text);

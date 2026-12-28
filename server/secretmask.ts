@@ -15,7 +15,9 @@ const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[(?:secret|hidden)\])([^\s"',
 // A quoted value, here and below, ends at the quote it began with, backslashes included: \"…\" is JSON in JSON. A line
 // that was cut may have none. A name that ends in _PWD / -PWD (MYSQL_PWD) is a password; a plain PWD or OLDPWD is the
 // shell's folder. The name starts where no name character is before it: from every word of a long run of words with
-// hyphens ("eyJ-eyJ-…") the lazy name would scan the rest of the run again.
+// hyphens ("eyJ-eyJ-…") the lazy name would scan the rest of the run again. The one difference to a `\b` start: a
+// name may begin with its hyphen after a space, quote or other non-word character, so a flag " -pwd=…", " --pwd=…" or
+// a key "-pwd": … is hidden too (`\b` cannot start before that hyphen, and "pwd" alone is the folder).
 const KEY_VALUE = /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*?(?:api[_-]?key|secret[_-]?(?:access[_-]?)?key|private[_-]?key|passphrase|token|secret|password|passwd|pass|[_-]pwd|authorization|cookie|session)(?:\\*["'])?\s*[:=]\s*(?:[^\s\w"',;]*(?:Bearer|Basic|Token|Digest|ApiKey|Api-Key|Negotiate|NTLM)\s+)?)(?:(\\*["'])(?!\2).+?(?:(?<!\\)\2|$)|(?!\\+["'])[^\s"',;]{6,})/gim;
 // A secret flag with a space before its value, as command lines write it ("--password hunter2"; the `=` form is
 // KEY_VALUE's). The flag's name ends in the secret word ("--admin-password", "--github-token"), so "--max-tokens 4096"
