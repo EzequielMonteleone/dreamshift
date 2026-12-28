@@ -187,8 +187,9 @@ struct Markdown: View {
     }
 
     /// Where a bare address ends, as on the web (web/mdurl.ts, web/urlfind.ts urlChar): at punctuation outside ASCII
-    /// ("，。「」", "।"), with the ASCII `.,:;!?` right before it. Apple's parser runs a bare link to the next space.
-    private static let addressStop = try! NSRegularExpression(pattern: #"[.,:;!?*_~]*[\p{P}&&[^\x00-\x7F]]"#)
+    /// ("，。「」", "।") or an invisible format mark (a right-to-left mark), with the ASCII `.,:;!?` right before it.
+    /// Apple's parser runs a bare link to the next space.
+    private static let addressStop = try! NSRegularExpression(pattern: #"[.,:;!?*_~]*[[\p{P}&&[^\x00-\x7F]]\p{Cf}]"#)
 
     /// A bare link ("https://…", "www.…") cut at `addressStop`: the address keeps the link, the text after it is text.
     private static func endBareLinks(_ a: inout AttributedString) {

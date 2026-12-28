@@ -1,6 +1,10 @@
 ---
 paths:
   - "web/InboxPage.tsx"
+  - "web/urlfind.ts"
+  - "web/urlfind.cases.json"
+  - "ios/Dreamshift/UrlFind.swift"
+  - "android/app/src/main/java/dev/taskdesk/mobile/UrlFind.kt"
   - "web/mailcompose.ts"
   - "web/mailview.ts"
   - "web/public/channels/**"
@@ -76,7 +80,7 @@ Calendar (`web/inboxcalendar.ts`): when two accounts contain the same provider e
 
 Sign-offs are one list, `SIGNOFF` and `SIGNOFF_WORD` (the name on the same line) in `web/mailview.ts`, in the app's languages: a plain-text mail folds its tail after one (`trimText`), and the Email channel reads the same list through `isSignoff` (`commandOf` in `server/email.ts`), so a new word goes only there, with a case in `web/mailview.test.ts`. The lists are frozen: a new sign-off, a new spelling of one or a new language is a feature, not a bug fix; open an issue first and add the words as one planned step, never one sign-off per pull request (eight PRs grew `SIGNOFF` and `SIGNOFF_WORD` a word at a time).
 
-Plain-text mail links (`linkify` in `web/mailview.ts`): Outlook's `@mention` labels link only their own `mailto:` and never swallow an earlier or later link, and a bare mail address takes accented Latin letters (`MAIL_CHAR`), never other scripts. Where a web address ends is one rule for every finder of links in plain text (mail, calendar Join links, terminal, chat links, invite links, Slack replies, messenger texts): `urlChar` and `urlEnd` in `web/urlfind.ts` (a sentence's mark, a quote, `*`, a backtick, a `)` or `]` without its opening one and an apostrophe right after the host stay text; tests in `web/urlfind.test.ts`). Test in `web/mailview.test.ts`.
+Plain-text mail links (`linkify` in `web/mailview.ts`): Outlook's `@mention` labels link only their own `mailto:` and never swallow an earlier or later link, and a bare mail address takes accented Latin letters (`MAIL_CHAR`), never other scripts. Where a web address ends is one rule for every finder of links in plain text (mail, calendar Join links, terminal, chat links, invite links, Slack replies, messenger texts, a card's link row): `urlChar` and `urlEnd` in `web/urlfind.ts` (the punctuation of every script and invisible format marks such as a right-to-left mark end it; a sentence's mark, a quote, `*`, a backtick, a `)` or `]` without its opening one and an apostrophe right after the host stay text; tests in `web/urlfind.test.ts`). The iPhone and Android ports (`UrlFind.swift`, `UrlFind.kt`, used by the chat's link list and the card's link row) run the same cases, `web/urlfind.cases.json`: change the three together. Test in `web/mailview.test.ts`.
 
 Slack reply mentions (`toSlackText` in `web/slackview.ts`) convert `@Name`, `@here`, `@channel` and `@everyone` outside code only: inline code spans and closed fenced blocks stay as typed (their `&`, `<` and `>` escaped), so `npm install @alex/tool` in backticks is no mention; an unclosed fence is plain text, as in `parseMrkdwn`. `fromSlackText` turns a Slack reply the service gives back (a failed send, a cancelled send later, or Edit after a reload) back into typed text in the reply box, keeping `<@ID>` when the name would mention someone else. Test in `web/slackview.test.ts`.
 
