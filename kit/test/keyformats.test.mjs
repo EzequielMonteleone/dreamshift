@@ -50,6 +50,17 @@ test('a whole key of every format is masked, refused by the memory store and fou
   for (const text of [`Authorization: Bearer ${jwt}`, `token=${jwt}`]) assert.equal(text.replace(keyPattern('any'), '[hidden]'), text.replace(jwt, '[hidden]'))
 })
 
+test('a JWT after a hyphen is still a JWT: masked, refused and found', () => {
+  const jwt = KEYS.find(([what]) => what === 'a token (JWT)')[1]
+  for (const text of [`x-${jwt}`, `key=x-${jwt}`, `header X-Auth: x-${jwt} sent`]) {
+    assert.equal(text.replace(keyPattern('any'), '[hidden]'), text.replace(jwt, '[hidden]'), text)
+    assert.equal(secretIn(text), 'a token (JWT)', text)
+    assert.deepEqual(scanText(text, { config }).map((f) => f.rule), ['token'], text)
+  }
+  // Inside a word it is no JWT start.
+  assert.equal(keyIn(`abc${jwt}`), null)
+})
+
 test('a key cut short is masked; the checks that refuse or report one let it and placeholders pass', () => {
   for (const cut of [j('sk-ant-', 'oat01-abc'), j('xoxp', '-99-zz'), j('ghp', '_', 'Q'.repeat(24)), j('ya29', '.', 'abcdefghijkl')]) {
     assert.equal(`key ${cut}`.replace(keyPattern('any'), '[hidden]'), 'key [hidden]', cut)

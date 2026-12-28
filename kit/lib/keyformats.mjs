@@ -36,12 +36,13 @@ export const KEY_FORMATS = [
   format('a Google token', String.raw`\bya29\.`, String.raw`[\w.-]`, 10, 60),
   // A Google refresh token ("1//0g…") starts with a digit, so not at a word's edge: after neither a letter nor a slash.
   format('a Google token', String.raw`(?<![\w/])1\/\/`, String.raw`[\w.-]`, 10, 60),
-  // A JWT starts after neither a letter nor a hyphen: from every "eyJ" inside a run of "eyJ-eyJ-…" the run would be
-  // scanned again (quadratic on tool output).
+  // A JWT starts where no letter is before it, a hyphen may be ("x-eyJ…", "key=x-eyJ…"). Its header is short, so the
+  // head up to the first dot is at most 1024 characters: from every "eyJ" inside a run of "eyJ-eyJ-…" the scan stops
+  // there instead of running to the end of the run again (quadratic on tool output).
   {
     what: 'a token (JWT)',
-    any: String.raw`(?<![\w-])eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*`,
-    whole: String.raw`(?<![\w-])eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}`,
+    any: String.raw`(?<!\w)eyJ[\w-]{8,1024}\.[\w-]{8,}\.[\w-]*`,
+    whole: String.raw`(?<!\w)eyJ[\w-]{10,1024}\.eyJ[\w-]{10,}\.[\w-]{10,}`,
   },
   format('a 1Password token', String.raw`\bops_`, String.raw`[\w+/=.-]`, 40, 40), // base64 inside
   { what: 'an npm token', any: String.raw`\bnpm_[A-Za-z0-9]{36}\b`, whole: String.raw`\bnpm_[A-Za-z0-9]{36}\b` },

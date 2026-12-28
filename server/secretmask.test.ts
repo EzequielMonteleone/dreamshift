@@ -49,15 +49,20 @@ test('the key formats the mask did not know before are hidden too (the one list 
 });
 
 test('a long text without secrets is masked in linear time', async () => {
-  // Two megabytes of letters, digits and words with hyphens ("eyJ-eyJ-…", like a JWT's start) take milliseconds; a
-  // pattern that scans a run again from each of its letters or words (a nested or unbounded quantifier at an unanchored
-  // start) takes hours. The worker is ended at the deadline, so such a pattern fails here instead of hanging the run,
-  // and no load on the machine comes near the deadline.
-  const long = `${'a'.repeat(1_000_000)} ${'b1'.repeat(250_000)} ${'eyJ-'.repeat(100_000)} https://example.com/x`;
+  // Over two megabytes of letters, digits and words with hyphens ("eyJ-eyJ-…" and "x-eyJx-eyJ…", like a JWT's start)
+  // take milliseconds; a pattern that scans a run again from each of its letters or words (a nested or unbounded
+  // quantifier at an unanchored start) takes hours. The mask and the whole-key check (memory store, private scan) run
+  // in a worker that is ended at the deadline, so such a pattern fails here instead of hanging the run, and no load on
+  // the machine comes near the deadline.
+  const long = `${'a'.repeat(1_000_000)} ${'b1'.repeat(250_000)} ${'eyJ-'.repeat(100_000)} ${'x-eyJ'.repeat(100_000)} https://example.com/x`;
   const worker = new Worker(
     `const { parentPort, workerData } = require('node:worker_threads');
-    import(workerData.url).then(({ scrubSecrets }) => parentPort.postMessage(scrubSecrets(workerData.long) === workerData.long ? 'unchanged' : 'changed'));`,
-    { eval: true, workerData: { url: new URL('./secretmask.ts', import.meta.url).href, long } },
+    Promise.all([import(workerData.mask), import(workerData.formats)]).then(([{ scrubSecrets }, { keyIn }]) =>
+      parentPort.postMessage(scrubSecrets(workerData.long) === workerData.long && keyIn(workerData.long) === null ? 'unchanged' : 'changed'));`,
+    {
+      eval: true,
+      workerData: { mask: new URL('./secretmask.ts', import.meta.url).href, formats: new URL('../kit/lib/keyformats.mjs', import.meta.url).href, long },
+    },
   );
   let timer: NodeJS.Timeout | undefined;
   const result = await Promise.race([
